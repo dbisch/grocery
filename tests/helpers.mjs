@@ -26,5 +26,51 @@ export async function until(fn, what, ms = 10000) {
   const end = Date.now() + ms;
   for (;;) { if (await fn()) return; if (Date.now() > end) throw new Error(`timed out: ${what}`); await new Promise((r) => { setTimeout(r, 60); }); }
 }
-// Names on the visible list, in order, with zone headings.
-export const listed = (page) => page.$$eval('.route .txt', (els) => els.map((e) => e.firstChild.textContent));
+// Names still to buy on the visible list, in order. Rows on their way out don't count.
+export const listed = (page) => page.$$eval('main .row:not(.off)', (els) => els.filter((e) => !e.closest('[data-leaving]')).map((e) => e.querySelector('.txt span').textContent));
+export const settled = (page) => page.waitForFunction(() => !document.querySelector('[data-leaving], main .zone .off'));
+export const add = async (page, text) => {
+  await page.click('#plus');
+  await page.fill('#q', text);
+  await page.press('#q', 'Enter');
+  await shut(page);
+};
+export const shut = async (page) => {
+  await page.locator('#panel [data-act=close]').click();
+  await page.waitForFunction(() => !document.querySelector('dialog').open);
+};
+export const menu = async (page, act) => { await page.click('#more'); await page.click(`#panel [data-act=${act}]`); };
+export const brick = (page, name) => page.locator('.brick').filter({ has: page.locator('.nm', { hasText: new RegExp(`^${name}`) }) });
+
+// One phone with everything the browser tests need, and real touches so that the browser's own
+// scrolling gets its say in what a swipe is.
+export async function open(port) {
+  const server = await serve(port);
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ ...phone, permissions: ['clipboard-read', 'clipboard-write'] });
+  ctx.setDefaultTimeout(6000);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(server.url);
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  return {
+    server, browser, ctx, page, errors,
+    tab: async (n) => { await page.locator('#tabs button', { hasText: n }).click(); await page.waitForTimeout(60); },
+    add: (t) => add(page, t),
+    menu: (a) => menu(page, a),
+    toast: () => page.locator('#toast span').textContent(),
+    row: (n) => page.locator('main .zone:not([data-leaving]) .row:not([data-leaving])', { hasText: n }),
+    closed: () => page.waitForFunction(() => !document.querySelector('dialog').open),
+    texts: (sel) => page.$$eval(sel, (e) => e.filter((x) => !x.closest('[data-leaving]')).map((x) => x.textContent.trim())),
+    middle: async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; },
+    async swipe(from, to, { steps = 8, hold = 0 } = {}) {
+      const at = (k) => [{ x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k }];
+      await touch('touchStart', at(0));
+      for (let i = 1; i <= steps; i++) { await touch('touchMove', at(i / steps)); await page.waitForTimeout(16); }
+      await page.waitForTimeout(hold);
+      await touch('touchEnd', []);
+    },
+  };
+}

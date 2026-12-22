@@ -167,20 +167,27 @@ export function zoneOf(zoneList, it) {
 
 // The list for one store, grouped in walking order. Items with no zone come first so they
 // are seen before you walk past them.
-export function grouped(db, store) {
+// `hold` = ids just checked off that should stay in place for a moment.
+export function grouped(db, store, hold) {
   const zs = zones(db, store);
   const groups = new Map([[null, []], ...zs.map((z) => [z.id, []])]);
   const done = [];
+  const trip = new Map(); // zone id -> how much is left and done there
   for (const it of items(db, store)) {
     if (!it.on) continue;
-    if (it.done) done.push(it); else groups.get(zoneOf(zs, it)).push(it);
+    const z = zoneOf(zs, it);
+    if (!trip.has(z)) trip.set(z, { left: 0, done: 0 });
+    trip.get(z)[it.done ? 'done' : 'left']++;
+    if (it.done && !hold?.has(it.id)) done.push(it); else groups.get(z).push(it);
   }
   const out = [];
   if (groups.get(null).length) out.push({ zone: null, stop: null, items: groups.get(null) });
   zs.forEach((z, i) => { if (groups.get(z.id).length) out.push({ zone: z, stop: i + 1, items: groups.get(z.id) }); });
   for (const g of out) g.items.sort((a, b) => a.name.localeCompare(b.name));
   done.sort((a, b) => b.done - a.done);
-  return { groups: out, done, left: out.reduce((n, g) => n + g.items.length, 0) };
+  const route = [null, ...zs.map((z) => z.id)].filter((z) => trip.has(z)).map((z) => ({ zone: zs.find((x) => x.id === z) || null, ...trip.get(z) }));
+  const left = route.reduce((n, r) => n + r.left, 0);
+  return { groups: out, done, route, left, checked: route.reduce((n, r) => n + r.done, 0) };
 }
 
 // Most-bought first, then most recent, then walking order.

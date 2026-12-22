@@ -1,8 +1,8 @@
 // Keeps the whole app on the phone so it opens with no signal.
 // VERSION is stamped by scripts/stamp.js on every deploy.
-const VERSION = '37e43a07f2';
+const VERSION = '991f42d5e5';
 const CACHE = `grocery-${VERSION}`;
-const FILES = ['./', 'style.css', 'app.js', 'core.js', 'seed.js', 'sync.js', 'config.js', 'vendor/firestore.js',
+const FILES = ['./', 'style.css', 'app.js', 'core.js', 'seed.js', 'look.js', 'motion.js', 'icons.js', 'sync.js', 'config.js', 'vendor/firestore.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

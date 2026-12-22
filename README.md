@@ -2,7 +2,7 @@
 
 A shared grocery list for two phones. Each store has its own list, sorted in the order you walk it. It opens and works with no signal, and catches up when signal returns.
 
-It's a plain web app: no build step, no accounts, no monthly cost.
+It's a plain web app: no build step, no accounts, no monthly cost. It needs iOS 17.5 or later.
 
 ## Turn on live sync
 
@@ -35,17 +35,20 @@ Anyone with the household code (and passcode, if you set one) can read and chang
 
 ## Without live sync
 
-- **Menu → Share or merge list link** puts the current list inside a link. Opening it on the other phone merges the two lists. Sending the same link twice does no harm.
+- **Menu → Share list link** puts the current list inside a link. Opening it on the other phone merges the two lists. Sending the same link twice does no harm.
 - Links open in Safari, not in the Home Screen app. To merge into the app, copy the link and use **Menu → Paste a list**.
 - **Menu → Backup and restore** saves everything to a file.
 
 ## Good to know
 
-- Type several items at once: `milk x2, 5 lb potatoes, taco shells (hard)`.
+- **+** adds to the store you're looking at. Type several items at once: `milk x2, 5 lb potatoes, taco shells (hard)`.
+- **Swipe a row left** to move it to the other store or take it off. Tap its name to edit it.
+- **Start shopping** shows your route along the top. Tap a zone to jump to it. Checked items stay put for a moment so the list never shifts under your thumb.
+- **Menu → Sounds** adds a soft tick when you check something off. It's off to start with.
 - **Menu → Paste a list** takes a list straight from Notes. A store name on its own line switches lists.
 - Items find their zone by keyword. Correct one once and it's remembered. To teach a whole zone, use **Menu → Stores and zones** and tap it.
 - Anything bought three times joins the usuals by itself. Turn that off per item with **One of our usuals**.
-- "Clear checked" is what records a purchase date, so tap it at the end of a trip.
+- **Finish trip** (or **Clear checked**) is what records a purchase date, so tap it at the end of a trip.
 
 ## For developers
 
@@ -55,13 +58,17 @@ Anyone with the household code (and passcode, if you set one) can read and chang
 | `public/seed.js` | Starting stores, zones, keywords and usuals. |
 | `public/sync.js` | Firestore sync. |
 | `public/app.js` | Screens and taps. |
+| `public/motion.js` | Springs, transitions, haptics and sounds. |
+| `public/look.js`, `public/icons.js` | Each zone's colour and icon. |
 | `firestore.rules` | Database access rules. |
 
 ```
 npm start          # try it at http://localhost:5173
 npm test           # list logic
-npm run test:ui    # browser test (needs Playwright)
+npm run test:ui    # browser tests (needs Playwright)
 npm run test:sync  # two phones on the Firestore emulator (needs Playwright, firebase-tools, Java)
 ```
 
 `public/vendor/firestore.js` is the Firebase JS SDK 13.5.1 (Apache 2.0), bundled with esbuild from the exports `sync.js` uses. To host somewhere other than Firebase Hosting, paste your web config into `public/config.js`.
+
+Icons are from [Phosphor](https://phosphoricons.com) 2.1.1 (MIT).

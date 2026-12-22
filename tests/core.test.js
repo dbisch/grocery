@@ -241,3 +241,16 @@ test('room ids ignore case and dashes but not the passcode', async () => {
   assert.notEqual(await c.roomId('AB2D-EF3G', 'x'), await c.roomId('AB2D-EF3G', 'y'));
   assert.match(c.newCode(), /^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
 });
+
+test('every zone colour has a fill that small white text can be read on', async () => {
+  const { lookOf } = await import('../public/look.js');
+  const lum = (rgb) => rgb.reduce((n, c, i) => { const v = c / 255; return n + [0.2126, 0.7152, 0.0722][i] * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
+  const db = c.newDb();
+  const names = c.stores(db).flatMap((s) => c.zones(db, s.slug).map((z) => z.name));
+  assert.ok(names.length > 20);
+  for (const n of [null, 'Mystery', ...names]) {
+    const { icon, fill } = lookOf(n);
+    assert.ok(icon);
+    assert.ok(1.05 / (lum(fill.match(/\d+/g).map(Number)) + 0.05) >= 4.5, `${n}: ${fill}`);
+  }
+});

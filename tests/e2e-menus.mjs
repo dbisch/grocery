@@ -1,0 +1,142 @@
+// Browser test of the menus, moving lists between phones, and working offline. Run: npm run test:ui (needs Playwright)
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { open, phone, step, finish, listed, until, settled, shut } from './helpers.mjs';
+
+const { server, browser, ctx, page, errors, tab, add, menu, toast, closed, texts, middle, swipe } = await open(5183);
+await tab('Costco'); await add('kayak, milk, avocados');
+await tab('Wegmans'); await add('Zorbnax, eggs, bread');
+
+await step('zones: arrows, dragging and plain language', async () => {
+  await menu('stores'); await page.waitForTimeout(450);
+  const order = () => texts('.zones .nm');
+  await page.locator('.mv[aria-label="Move Deli up"]').click();
+  assert.deepEqual((await order()).slice(0, 2), ['Deli', 'Bakery & Breads']);
+  await page.waitForTimeout(450);
+  await swipe(await middle(page.locator('.grip').nth(0)), await middle(page.locator('.grip').nth(3)), { hold: 150 });
+  assert.deepEqual((await order()).slice(0, 4), ['Bakery & Breads', 'Raw Meat', 'Produce', 'Deli']);
+  await page.fill('#describe textarea', 'Produce -> Deli -> Pet food -> Dairy -> Frozen');
+  await page.click('#describe button');
+  const o = await order();
+  assert.deepEqual([o[0], o[1], o[2], o[4], o.length], ['Produce', 'Deli', 'Pet food', 'Frozen', 17]);
+  await page.click('#toast button');
+  assert.equal((await order())[0], 'Bakery & Breads');
+  await page.locator('.zones .nm', { hasText: 'Frozen' }).click();
+  await page.fill('#zone [name=name]', 'Freezers');
+  await page.click('#panel [data-act=back]:not([data-ok])');
+  assert.ok((await order()).includes('Freezers'));
+  await shut(page);
+});
+await step('stores: add, colour, and delete with undo', async () => {
+  await menu('stores');
+  await page.fill('#addstore input', 'Aldi'); await page.click('#addstore button');
+  await page.locator('#panel .seg button', { hasText: 'Aldi' }).waitFor();
+  await page.click('.swatches [data-color=purple]');
+  await shut(page);
+  await tab('Aldi');
+  assert.equal(await page.evaluate(() => document.body.dataset.c), 'purple');
+  await menu('stores');
+  await page.click('[data-act=delstore]');
+  assert.ok(!(await texts('#tabs button')).join().includes('Aldi'));
+  await page.click('#toast button');
+  assert.ok((await texts('#tabs button')).join().includes('Aldi'));
+  await page.locator('#panel .seg button', { hasText: 'Aldi' }).click();
+  await page.click('[data-act=delstore]');
+  await shut(page);
+});
+await step('all items: search, edit from there, and come back', async () => {
+  await menu('catalog');
+  await page.fill('#catq', 'zorb');
+  await page.locator('#panel [data-act=edit]').click();
+  await page.fill('#edit [name=note]', 'aisle 9');
+  await page.click('#panel [data-act=back]:not([data-ok])');
+  assert.match(await page.locator('#panel [data-act=edit]', { hasText: 'Zorbnax' }).textContent(), /aisle 9/);
+  await shut(page);
+});
+await step('pasting a Notes list fills both stores', async () => {
+  await menu('paste');
+  await page.fill('#paste textarea', 'Wegmans\n- [ ] Beef\n- [x] Beans\nCostco\n- Eggs\n- [ ] Cheese sticks');
+  assert.match(await page.locator('#paste .main').textContent(), /Add 3 items/);
+  await page.check('#paste [data-on=pasteall]');
+  assert.match(await page.locator('#paste .main').textContent(), /Add 4 items/);
+  await page.click('#paste .main');
+  await closed();
+  await tab('Wegmans');
+  assert.ok((await listed(page)).includes('Beans'));
+  await tab('Costco');
+  assert.ok((await listed(page)).includes('Cheese sticks'));
+});
+await step('list link merges into a second phone', async () => {
+  await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); });
+  await menu('share');
+  await until(async () => /copied/.test(await toast()), 'copied');
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  console.log(`     link length: ${link.length}`);
+  await shut(page);
+  const c2 = await browser.newContext(phone);
+  c2.setDefaultTimeout(6000);
+  const p2 = await c2.newPage();
+  await p2.goto(link);
+  await p2.click('[data-act=domerge]');
+  await p2.waitForFunction(() => !document.querySelector('dialog').open);
+  await tab('All');
+  assert.deepEqual(await listed(p2), await listed(page));
+  assert.ok(!p2.url().includes('#list'));
+  await c2.close();
+});
+await step('backup and restore', async () => {
+  await menu('backup');
+  await page.evaluate(() => { Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true }); });
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=export]')]);
+  const path = await dl.path();
+  await shut(page);
+  await tab('Costco');
+  const before = await listed(page);
+  await add('Trampoline');
+  assert.notDeepEqual(await listed(page), before);
+  await menu('backup');
+  await page.setInputFiles('#file', { name: 'b.json', mimeType: 'application/json', buffer: await readFile(path) });
+  await page.click('[data-act=restore]');
+  await closed();
+  assert.deepEqual(await listed(page), before);
+});
+await step('sounds are off until switched on, and the choice sticks', async () => {
+  await page.click('#more');
+  assert.equal(await page.isChecked('[data-on=sound]'), false);
+  await page.locator('#panel .cell', { hasText: 'Sounds' }).click();
+  await shut(page);
+  await page.reload(); await page.click('#more');
+  assert.equal(await page.isChecked('[data-on=sound]'), true);
+  await shut(page);
+});
+await step('with Reduce Motion on, everything still works', async () => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  const n = (await listed(page)).length;
+  await page.locator('main .row .tick').first().click(); await settled(page);
+  assert.equal((await listed(page)).length, n - 1);
+  await page.click('#toast button');
+  await menu('catalog'); await shut(page);
+  assert.equal((await listed(page)).length, n);
+  await page.emulateMedia({ reducedMotion: null });
+});
+await step('reopens and checks off with no network at all', async () => {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await until(() => page.evaluate(async () => { for (const k of await caches.keys()) if ((await (await caches.open(k)).keys()).length >= 15) return true; return false; }), 'offline cache');
+  await page.reload();
+  server.stop();
+  await ctx.setOffline(true);
+  await page.reload();
+  const n = (await listed(page)).length;
+  assert.ok(n > 0);
+  await page.locator('main .row .tick').first().click();
+  await page.reload();
+  assert.equal((await listed(page)).length, n - 1);
+});
+await step('no page errors, no sideways scroll', async () => {
+  assert.deepEqual(errors, []);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+await browser.close();
+server.stop();
+finish();
