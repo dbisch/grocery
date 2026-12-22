@@ -98,6 +98,10 @@ await step('all items: move something to the other store for good, and undo', as
   assert.equal(await row.count(), 0);
   await page.locator('#panel .seg button', { hasText: 'Costco' }).click();
   assert.match(await row.textContent(), /usual · plain/);
+  await row.click();
+  await page.locator('#edit [data-act=move]', { hasText: 'Move to Wegmans' }).waitFor();
+  await page.click('#panel [data-act=back]:not([data-ok])'); await page.locator('#catq').waitFor();
+  assert.equal(await row.count(), 1);
   await page.click('#toast button');
   assert.equal(await row.count(), 0);
   await page.locator('#panel .seg button', { hasText: 'Wegmans' }).click();

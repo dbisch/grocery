@@ -1,6 +1,7 @@
 import * as core from './core.js';
 import { firebase as fixedConfig } from './config.js';
 import sprite from './icons.js';
+import version from './version.js';
 import { lookOf } from './look.js';
 import { S, play, morph, flip, roll, placeThumbs, burst, tap, sound, calm } from './motion.js';
 
@@ -11,12 +12,13 @@ $('#sprite').innerHTML = sprite;
 
 /* ---------- saved state ---------- */
 
-const KEY = { db: 'grocery.db.v1', ui: 'grocery.ui.v1', room: 'grocery.room.v1', fb: 'grocery.firebase.v1' };
+const KEY = { db: 'grocery.db.v1', ui: 'grocery.ui.v1', room: 'grocery.room.v1', fb: 'grocery.firebase.v1', seen: 'grocery.seen.v1' };
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const store = (k, v) => {
   try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; }
 };
 
+const lastVersion = load(KEY.seen) || (load(KEY.db) ? 'before versions' : null); // what this phone ran last time
 const db = core.newDb();
 core.mergeInto(db, core.cleanRecs(load(KEY.db)?.recs));
 const ui = { tab: 'all', target: null, shop: false, wake: true, doneOpen: false, sound: false, tripAt: 0, ...load(KEY.ui) };
@@ -280,7 +282,8 @@ const PAGES = {
       <button class="push" style="--z:${C.stores}" data-act="stores">${icon('storefront')}<span>Stores and zones</span></button>
       <button class="push" style="--z:${C.items}" data-act="catalog">${icon('stack')}<span>All items</span></button></div>
     <div class="group"><button class="cell" data-act="backup">${tile({ icon: 'archive', color: C.backup })}<span class="grow">Backup and restore</span>${icon('caret-right-b')}</button>
-      <label class="cell">${tile({ icon: 'speaker-high', color: C.sound })}<span class="grow">Sounds</span><input class="sw" type="checkbox" switch data-on="sound" ${ui.sound ? 'checked' : ''}></label></div>`,
+      <label class="cell">${tile({ icon: 'speaker-high', color: C.sound })}<span class="grow">Sounds</span><input class="sw" type="checkbox" switch data-on="sound" ${ui.sound ? 'checked' : ''}></label></div>
+    <p class="hint" id="version" style="text-align:center;padding-top:14px">Version ${esc(version.id.slice(0, 6))}, published ${new Date(version.published).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p>`,
 
   add({ slug = target(), q = '', added = [] }) {
     const zs = core.zones(db, slug);
@@ -329,7 +332,7 @@ const PAGES = {
       <div class="group"><div class="cell">${tile(look)}<span class="grow">Zone</span><span class="val">${esc(zs.find((z) => z.id === zone)?.name || 'Choose')}</span>${icon('caret-up-down-b')}<select name="zone" aria-label="Zone">${`<option value="">No zone yet</option>${zs.map((z, i) => `<option value="${esc(z.id)}" ${z.id === zone ? 'selected' : ''}>${i + 1}. ${esc(z.name)}</option>`).join('')}`}</select></div>
         <label class="cell">${tile({ icon: 'star', color: '#f0a30a' })}<span class="grow">One of our usuals</span><input class="sw" type="checkbox" switch name="usual" ${core.isUsual(it) ? 'checked' : ''}></label>
         <div class="cell plain"><span class="grow">Usual quantity</span>${stepper('dq', r.dq || 1, 'Usual quantity')}</div></div>
-      <div class="group">${r.on || inCatalog() ? allStores().filter((s) => s.slug !== slug).map((s) => `<button type="button" class="cell" data-act="move" data-store="${s.slug}">${tile(storeLook(s))}<span class="grow">Move to ${esc(s.name)}</span>${icon('arrow-right-b')}</button>`).join('') : ''}
+      <div class="group">${allStores().filter((s) => s.slug !== slug).map((s) => `<button type="button" class="cell" data-act="move" data-store="${s.slug}">${tile(storeLook(s))}<span class="grow">Move to ${esc(s.name)}</span>${icon('arrow-right-b')}</button>`).join('')}
         ${r.on ? `<button type="button" class="cell" data-act="unlist" data-id="${esc(id)}">${tile({ icon: 'x-b', color: '#6d7a88' })}<span class="grow">Take off the list</span></button>` : `<button type="button" class="cell" data-act="relist" data-id="${esc(id)}">${tile({ icon: 'plus-b', color: '#26a35a' })}<span class="grow">Add to the list</span></button>`}
         <button type="button" class="cell bad" data-act="del" data-id="${esc(id)}">${tile({ icon: 'trash-b', color: '#dd3b40' })}<span class="grow">Delete item</span></button></div></form>`;
   },
@@ -696,7 +699,7 @@ const ACT = {
     const saved = SAVE.edit();
     const { name } = db.recs[saved.id].f;
     // From the list it's for this trip. From All items the item itself changes store.
-    const m = inCatalog() ? core.relocateItem(db, saved.id, d.store) : core.moveItem(db, saved.id, d.store);
+    const m = inCatalog() || !db.recs[saved.id].f.on ? core.relocateItem(db, saved.id, d.store) : core.moveItem(db, saved.id, d.store);
     if (nav.length > 1) back(false); else close(false);
     undoable([...m.undo, ...saved.undo], `Moved ${name} to ${storeBy(d.store).name}`);
   },
@@ -1063,6 +1066,33 @@ async function findConfig() {
   } catch { /* not on Firebase Hosting, or offline on first run */ }
 }
 
+/* ---------- new versions ---------- */
+
+// Looks for a new version at every launch and every return to the app, then switches to it as soon as
+// that can't interrupt anything: with no menu open and nothing touched for a moment, or once you look away.
+function keepCurrent() {
+  const sw = navigator.serviceWorker;
+  if (!sw) return;
+  const updating = !!sw.controller; // the very first visit has nothing to update from
+  let ready = false;
+  let touched = 0;
+  const swap = () => { if (ready && !nav.length && !dragging && !drag) { ready = false; location.reload(); } };
+  const whenIdle = () => { if (Date.now() - touched > 2500) swap(); if (ready) setTimeout(whenIdle, 1000); };
+  for (const e of ['pointerdown', 'keydown', 'scroll']) addEventListener(e, () => { touched = Date.now(); }, { passive: true, capture: true });
+  const found = () => { if (!ready) { ready = true; whenIdle(); } };
+  sw.addEventListener('controllerchange', () => { if (updating) found(); });
+  // It may have arrived while this page was still loading. Once per version, so this can't go round in circles.
+  if (updating) caches.keys().then((keys) => {
+    const now = keys.find((k) => k.startsWith('grocery-'))?.slice(8);
+    if (!now || now === version.id || sessionStorage.getItem('tried') === now) return;
+    sessionStorage.setItem('tried', now);
+    found();
+  }).catch(() => {});
+  sw.register('sw.js').then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); else swap(); });
+  }, () => {});
+}
+
 /* ---------- start ---------- */
 
 async function openShared(code) {
@@ -1081,7 +1111,9 @@ render();
 onScroll();
 persist();
 keepAwake();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+keepCurrent();
+if (lastVersion && lastVersion !== version.id) toast('Updated to the newest version');
+store(KEY.seen, version.id);
 navigator.storage?.persist?.().catch(() => {});
 openLink();
 await findConfig();

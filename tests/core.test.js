@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import * as c from '../public/core.js';
 
@@ -289,4 +291,7 @@ test('moving an item for good takes everything with it, combines, and undoes', (
   c.addItem(db, 'costco', { name: 'Salsa' });
   c.relocateItem(db, 'i:wegmans:salsa', 'costco');
   assert.deepEqual([db.recs['i:costco:salsa'].f.on, db.recs['i:costco:salsa'].f.done ?? null, db.recs['i:costco:salsa'].f.qty], [1, null, 1]);
+});
+test('the version stamp matches the files', () => {
+  execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/stamp.js', import.meta.url)), '--check']);
 });

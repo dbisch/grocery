@@ -27,7 +27,7 @@ Do this once, on a computer. It takes about 10 minutes and doesn't need a credit
 
 A green dot on the menu button means both phones are up to date. Yellow means offline or connecting; nothing is lost.
 
-To publish a later version, run the deploy command again. Phones pick it up the second time they open the app.
+To publish a later version, download the repository again and run the deploy command in the new folder. Phones switch to it by themselves within a few seconds of opening the app. The version is at the bottom of the menu, and the deploy prints the same one (`app version ...`).
 
 ### Who can see the list
 
