@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
 
 export const { chromium, devices } = createRequire(import.meta.url)('playwright');
 export const phone = { ...devices['iPhone 13'], defaultBrowserType: undefined };
 
 export async function serve(port) {
-  const p = spawn(process.execPath, [new URL('../scripts/serve.js', import.meta.url).pathname], { env: { ...process.env, PORT: port }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const p = spawn(process.execPath, [fileURLToPath(new URL('../scripts/serve.js', import.meta.url))], { env: { ...process.env, PORT: port }, stdio: ['ignore', 'pipe', 'inherit'] });
   process.on('exit', () => p.kill());
-  await once(p.stdout, 'data');
+  await Promise.race([once(p.stdout, 'data'), once(p, 'exit').then(() => { throw new Error('the web server did not start'); })]);
   return { url: `http://localhost:${port}/`, stop: () => p.kill() };
 }
 let failed = 0;
