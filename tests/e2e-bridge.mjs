@@ -7,10 +7,11 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFakeAmazon } from './fake-amazon.mjs';
-import { add, chromium, emulatorUp, finish, listed, menu, phone, serve, shut, step, stopOnFailure, until } from './helpers.mjs';
+import { add, chromium, emulatorUp, finish, listed, menu, phone, serve, shut, step, stopOnFailure, until, watchdog } from './helpers.mjs';
 
 await emulatorUp();
 stopOnFailure();
+watchdog(180000);
 const tmp = mkdtempSync(join(tmpdir(), 'grocery-'));
 const bin = join(tmp, 'bin');
 mkdirSync(bin);

@@ -13,12 +13,16 @@ export async function serve(port) {
 }
 let failed = 0;
 let bail = false;
+let now = 'starting';
+// A test that hangs says where, instead of waiting to be stopped.
+export const watchdog = (ms) => setTimeout(() => { console.log(`FAIL stuck in: ${now}`); process.exit(1); }, ms).unref();
 export const stopOnFailure = () => { bail = true; };
 export async function emulatorUp() {
   try { await fetch('http://127.0.0.1:8080/', { signal: AbortSignal.timeout(3000) }); } catch { console.log('Firestore emulator is not running on port 8080'); process.exit(1); }
 }
 export async function step(name, fn) {
   const t = Date.now();
+  now = name;
   try { await fn(); console.log(`ok   ${name} (${Date.now() - t}ms)`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${String(e.stack).split('\n').slice(0, 6).join('\n     ')}`); if (bail) process.exit(1); }
 }
 export const finish = () => { console.log(failed ? `${failed} failed` : 'all passed'); process.exitCode = failed ? 1 : 0; };
