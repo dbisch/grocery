@@ -1,5 +1,5 @@
 // Run once: node bridge/setup.js     To undo it: node bridge/setup.js remove
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -14,12 +14,14 @@ const here = fileURLToPath(new URL('..', import.meta.url));
 const load = (file) => import(pathToFileURL(join(home, 'bridge', file)).href);
 
 // Copies itself out of Downloads, so that folder can be deleted afterwards.
-export function install(say = console.log) {
+export async function install(say = console.log) {
   say('Installing. This takes a minute the first time...');
   mkdirSync(home, { recursive: true });
   for (const f of ['public/core.js', 'public/seed.js', 'bridge/package.json', 'bridge/package-lock.json', ...['lists', 'cloud', 'alexa', 'files', 'sync', 'run'].map((n) => `bridge/${n}.js`)]) cpSync(join(here, f), join(home, f));
   writeFileSync(join(home, 'package.json'), '{ "private": true, "type": "module" }\n');
-  execSync('npm ci --ignore-scripts --no-audit --no-fund --loglevel=error', { cwd: join(home, 'bridge'), stdio: 'inherit' });
+  // Not given the keyboard: on Windows, a program that shares it with one waiting for an answer can freeze.
+  const code = await new Promise((r) => { spawn('npm ci --ignore-scripts --no-audit --no-fund --loglevel=error', { cwd: join(home, 'bridge'), shell: true, stdio: ['ignore', 'inherit', 'inherit'] }).on('exit', r).on('error', r); });
+  if (code !== 0) throw new Error('The install did not finish. Check your internet connection and run this again.');
 }
 export const autostartCommand = () => `"${process.execPath}" "${join(home, 'bridge', 'run.js')}" start`;
 
@@ -58,7 +60,7 @@ async function main() {
   const old = readJson(join(dataDir, 'config.json'));
   const config = await askHousehold(ask, say, old);
   await (await import('./run.js')).stop();
-  install(say);
+  await install(say);
   writeJson(join(dataDir, 'config.json'), config);
 
   const { openAlexa } = await load('alexa.js');
@@ -113,4 +115,4 @@ async function main() {
   io.close();
   process.exit(0);
 }
-if (isMain(import.meta.url)) await main();
+if (isMain(import.meta.url)) await main().catch((e) => { console.log(`\n${e.message}\n`); process.exit(1); });

@@ -11,7 +11,7 @@ import { add, chromium, emulatorUp, finish, listed, menu, phone, serve, shut, st
 
 await emulatorUp();
 stopOnFailure();
-watchdog(180000);
+watchdog(300000);
 const tmp = mkdtempSync(join(tmpdir(), 'grocery-'));
 const bin = join(tmp, 'bin');
 mkdirSync(bin);
@@ -66,7 +66,10 @@ await step('setup finds the app and catches a wrong address and code', async () 
   await says('No list found'); await says('Household code'); answer(code.toLowerCase()); await says('Passcode'); answer('waffle');
 });
 await step('installs, then signs in to Amazon in the browser', async () => {
-  await says('Sign in to the Amazon account', 50000);
+  const t = Date.now();
+  await says('Installing'); await says('Connecting to Alexa', 150000);
+  console.log(`     installed in ${Date.now() - t}ms`);
+  await says('Sign in to the Amazon account');
   await until(() => /computer:\s+http\S+\//.test(out), 'address shown');
   const url = out.match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
   if (!windows) await until(() => existsSync(join(tmp, 'opened')) && readFileSync(join(tmp, 'opened'), 'utf8').trim() === url, 'browser opened');
