@@ -327,6 +327,33 @@ export function editItem(db, id, fields) {
   if (merged && target.usual === 1) next.usual = 1;
   return { id: to, merged, undo: commit(db, [[to, next], [id, { del: 1, on: null, done: null, qty: null, trip: null }]]) };
 }
+// A new entry under All items, without putting it on the list.
+export function addToCatalog(db, store, { name, note, zone, usual }) {
+  name = tidy(name);
+  if (!norm(name)) return null;
+  name = name[0].toUpperCase() + name.slice(1);
+  const id = itemId(store, name);
+  if (live(db.recs[id])) return { id, name: db.recs[id].f.name, existed: true, undo: [] };
+  return { id, name, existed: false, undo: commit(db, [[id, { name, del: null, on: null, done: null, note: tidy(note, 140) || null, zone: zone || null, usual: usual ? 1 : null }]]) };
+}
+// Move an item to another store for good: its note, purchase dates and place on the list go along,
+// and combine with whatever that store already had under the same name.
+export function relocateItem(db, id, toStore) {
+  const it = db.recs[id].f;
+  const to = itemId(toStore, it.name);
+  const cur = live(db.recs[to]) ? db.recs[to].f : {};
+  const f = { del: null, name: cur.name || it.name, note: cur.note || it.note || null, dq: cur.dq || it.dq || null,
+    usual: cur.usual === 1 || it.usual === 1 ? 1 : cur.usual ?? it.usual ?? null };
+  for (const day of buys(it)) f[`b:${day}`] = 1;
+  const waiting = cur.on && !cur.done;
+  if (it.on && !(waiting && it.done)) {
+    f.on = 1;
+    f.done = it.done || null;
+    f.qty = waiting ? clampQty((cur.qty || 1) + (it.qty || 1)) : it.qty || 1;
+    f.trip = waiting ? joinNote(cur.trip, it.trip) ?? null : it.trip ?? null;
+  }
+  return { id: to, undo: commit(db, [[to, f], [id, { del: 1, on: null, done: null, qty: null, trip: null }]]) };
+}
 export const deleteRecord = (db, id) => commit(db, [[id, id.startsWith('i:') ? { del: 1, on: null, done: null, qty: null, trip: null } : { del: 1 }]]);
 
 const PALETTE = ['green', 'blue', 'red', 'purple', 'orange', 'teal'];

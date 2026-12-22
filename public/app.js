@@ -250,11 +250,11 @@ let nav = []; // open pages, deepest last: { name, args }
 const page = () => nav.at(-1);
 
 // Top of a page. A pushed page gets a back arrow; a page that edits something gets a tick to confirm.
-function head(title, { edits = false, middle = '' } = {}) {
+function head(title, { edits = false, middle = '', ok = '' } = {}) {
   const deep = nav.length > 1;
   const left = deep ? `<button type="button" class="round quiet" data-act="back" aria-label="Back">${icon('caret-left-b')}</button>`
     : edits ? `<button type="button" class="round quiet" data-act="cancel" aria-label="Cancel">${icon('x-b')}</button>` : '<span></span>';
-  const right = edits ? `<button type="button" class="round tint" data-act="${deep ? 'back' : 'close'}" data-ok="1" aria-label="Save">${icon('check-b')}</button>`
+  const right = edits ? `<button type="button" class="round tint" data-act="${ok || (deep ? 'back' : 'close')}" data-ok="1" aria-label="Save">${icon('check-b')}</button>`
     : `<button type="button" class="round quiet" data-act="close" aria-label="Close">${icon('x-b')}</button>`;
   return `<div class="head">${left}${middle || `<h2>${esc(title)}</h2>`}${right}</div>`;
 }
@@ -270,6 +270,7 @@ const STATUS = { off: 'Off. On this phone only', connecting: 'Connecting…', se
 const C = { share: '#1f86f0', paste: '#f08a12', stores: '#26a35a', items: '#8a55e0', sync: '#1a8fd8', backup: '#6b7688', sound: '#e0508a' };
 const stepper = (name, v, label) => `<div class="step" role="group" aria-label="${label}"><button type="button" data-act="step" data-by="-1" aria-label="Less">${icon('minus-b')}</button><output data-name="${name}">${v}</output><button type="button" data-act="step" data-by="1" aria-label="More">${icon('plus-b')}</button></div>`;
 
+const inCatalog = () => nav.some((p) => p.name === 'catalog');
 const PAGES = {
   menu: () => `${head('Menu')}
     <button class="sync push" data-act="sync">${icon('cloud')}<span class="grow">Live sync<small>${esc(STATUS[status.state])}</small></span>${icon('caret-right-b')}</button>
@@ -328,17 +329,33 @@ const PAGES = {
       <div class="group"><div class="cell">${tile(look)}<span class="grow">Zone</span><span class="val">${esc(zs.find((z) => z.id === zone)?.name || 'Choose')}</span>${icon('caret-up-down-b')}<select name="zone" aria-label="Zone">${`<option value="">No zone yet</option>${zs.map((z, i) => `<option value="${esc(z.id)}" ${z.id === zone ? 'selected' : ''}>${i + 1}. ${esc(z.name)}</option>`).join('')}`}</select></div>
         <label class="cell">${tile({ icon: 'star', color: '#f0a30a' })}<span class="grow">One of our usuals</span><input class="sw" type="checkbox" switch name="usual" ${core.isUsual(it) ? 'checked' : ''}></label>
         <div class="cell plain"><span class="grow">Usual quantity</span>${stepper('dq', r.dq || 1, 'Usual quantity')}</div></div>
-      <div class="group">${r.on ? allStores().filter((s) => s.slug !== slug).map((s) => `<button type="button" class="cell" data-act="move" data-store="${s.slug}">${tile(storeLook(s))}<span class="grow">Move to ${esc(s.name)}</span>${icon('arrow-right-b')}</button>`).join('') : ''}
+      <div class="group">${r.on || inCatalog() ? allStores().filter((s) => s.slug !== slug).map((s) => `<button type="button" class="cell" data-act="move" data-store="${s.slug}">${tile(storeLook(s))}<span class="grow">Move to ${esc(s.name)}</span>${icon('arrow-right-b')}</button>`).join('') : ''}
         ${r.on ? `<button type="button" class="cell" data-act="unlist" data-id="${esc(id)}">${tile({ icon: 'x-b', color: '#6d7a88' })}<span class="grow">Take off the list</span></button>` : `<button type="button" class="cell" data-act="relist" data-id="${esc(id)}">${tile({ icon: 'plus-b', color: '#26a35a' })}<span class="grow">Add to the list</span></button>`}
         <button type="button" class="cell bad" data-act="del" data-id="${esc(id)}">${tile({ icon: 'trash-b', color: '#dd3b40' })}<span class="grow">Delete item</span></button></div></form>`;
   },
 
   catalog({ slug = target(), q = '' }) {
     const zs = core.zones(db, slug);
+    const typed = q.trim();
+    const exact = typed && core.items(db, slug).some((it) => it.id === core.itemId(slug, typed));
     const list = q.trim() ? core.search(db, slug, q, 200) : core.items(db, slug).sort((a, b) => a.name.localeCompare(b.name));
     return `${head('', { middle: allStores().length > 1 ? seg(slug, 'pick') : '<h2>All items</h2>' })}
-      <div class="field" style="margin-bottom:14px">${icon('magnifying-glass-b')}<input type="search" id="catq" placeholder="Search ${plural(core.items(db, slug).length, 'item')}" aria-label="Search items"></div>
+      <div class="field" style="margin-bottom:14px">${icon('magnifying-glass-b')}<input type="search" id="catq" value="${esc(q)}" placeholder="Search ${plural(core.items(db, slug).length, 'item')}" aria-label="Search items"></div>
+      ${exact ? '' : `<div class="group" style="margin-bottom:14px"><button class="cell act" data-act="fresh">${tile({ icon: 'plus-b', color: storeLook(storeBy(slug)).color })}<span class="grow">${typed ? `Add “${esc(typed)}”` : 'New item'}</span>${icon('caret-right-b')}</button></div>`}
       <div class="group">${list.map((it) => { const z = zs.find((x) => x.id === core.zoneOf(zs, it)); return `<button class="cell" data-act="edit" data-id="${esc(it.id)}">${tile(lookOf(z?.name))}<span class="grow">${esc(it.name)}<small>${esc([z?.name || 'No zone yet', core.isUsual(it) && 'usual', it.note].filter(Boolean).join(' · '))}</small></span>${icon('caret-right-b')}</button>`; }).join('') || '<p class="quiet-line">No items match.</p>'}</div>`;
+  },
+
+  // A new entry for All items. Everything typed lives in the page's arguments, so it can redraw as you go.
+  fresh({ slug, name = '', note = '', zone, usual = false, list = false }) {
+    const zs = core.zones(db, slug);
+    const at = zone !== undefined ? zs.find((z) => z.id === zone) : name.trim() && zs.find((z) => z.id === core.guessZone(zs, name));
+    const look = at ? lookOf(at.name) : { icon: 'basket', color: storeLook(storeBy(slug)).color };
+    return `${head('New item', { edits: true, ok: 'savefresh', middle: allStores().length > 1 ? seg(slug, 'pick', 'Store') : '' })}<form class="stack" id="fresh" autocomplete="off">
+      <div class="intro" style="padding-bottom:4px">${tile(look, 'big')}<input class="name" type="text" name="name" value="${esc(name)}" maxlength="80" placeholder="New item" aria-label="Name" autocapitalize="sentences" enterkeyhint="done"><p>${at ? `Goes in ${esc(at.name)}` : name.trim() ? 'Pick a zone, or leave it for later' : `Adds to your ${esc(storeBy(slug).name)} items`}</p></div>
+      <div class="group"><div class="cell plain"><label class="grow"><small>Always show</small><input type="text" name="note" value="${esc(note)}" maxlength="140" placeholder="Brand, size or item number" enterkeyhint="done"></label></div></div>
+      <div class="group"><div class="cell">${tile(look)}<span class="grow">Zone</span><span class="val">${esc(at?.name || 'Choose')}</span>${icon('caret-up-down-b')}<select name="zone" aria-label="Zone"><option value="">No zone yet</option>${zs.map((z, i) => `<option value="${esc(z.id)}" ${z.id === at?.id ? 'selected' : ''}>${i + 1}. ${esc(z.name)}</option>`).join('')}</select></div>
+        <label class="cell">${tile({ icon: 'star', color: '#f0a30a' })}<span class="grow">One of our usuals</span><input class="sw" type="checkbox" switch name="usual" ${usual ? 'checked' : ''}></label>
+        <label class="cell">${tile({ icon: 'list-dashes-b', color: '#26a35a' })}<span class="grow">Put it on the list now</span><input class="sw" type="checkbox" switch name="list" ${list ? 'checked' : ''}></label></div></form>`;
   },
 
   stores({ slug = target() }) {
@@ -531,11 +548,12 @@ sheet.addEventListener('click', (e) => { if (e.target === sheet) close(); });
 let dragging = false;
 function refreshSheet(force) {
   if (!nav.length || dragging || closing || (!force && ['edit', 'zone', 'merge', 'imported'].includes(page().name))) return;
-  const face = () => $('.entry .tile use', panel)?.getAttribute('href');
+  const live = '.entry .tile, #fresh .intro .tile';
+  const face = () => $('use', $(live, panel) || document.createElement('i'))?.getAttribute('href');
   const was = face();
   morph(panel, drawPage());
   placeThumbs(panel);
-  if (was && face() !== was) play($('.entry .tile', panel), [{ transform: 'scale(.6) rotate(-12deg)' }, { transform: 'none' }], S.bouncy);
+  if (was && face() !== was) play($(live, panel), [{ transform: 'scale(.6) rotate(-12deg)' }, { transform: 'none' }], S.bouncy);
 }
 
 // Pull a sheet down by its top to dismiss it.
@@ -636,11 +654,36 @@ const ACT = {
     const { name } = page();
     if (name === 'add') { redraw({ slug: d.store, added: [] }); return; }
     page().args.slug = d.store;
+    delete page().args.zone; // zones belong to one store
     refreshSheet(true);
     play(panel.firstChild, [{ opacity: 0.35 }, { opacity: 1 }], S.smooth);
   },
   edit: (d) => show('edit', { id: d.id }),
   zone: (d) => show('zone', { id: d.id }),
+  fresh() {
+    const { slug = target(), q = '' } = page().args;
+    show('fresh', { slug, name: q.trim() && q.trim()[0].toUpperCase() + q.trim().slice(1) });
+    if (!q.trim()) $('#fresh [name=name]').focus({ preventScroll: true }); // inside the tap, so the keyboard opens
+  },
+  savefresh() {
+    const { slug, name = '', note, zone, usual, list } = page().args;
+    const r = core.addToCatalog(db, slug, { name, note, zone, usual });
+    if (!r) {
+      const box = $('#fresh [name=name]');
+      play(box, [{ transform: 'translateX(-8px)' }, { transform: 'translateX(6px)' }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+      box.focus({ preventScroll: true });
+      return;
+    }
+    const undo = list ? [...core.addItem(db, slug, { name: r.name }).undo, ...r.undo] : r.undo;
+    const s = storeBy(slug).name;
+    Object.assign(nav.at(-2).args, { slug, q: '' });
+    back(false);
+    sound.play('pop');
+    undoable(undo, r.existed ? `${r.name} was already in your ${s} items${list ? ". It's on the list now" : ''}` : `Added ${r.name} to your ${s} items${list ? ' and the list' : ''}`);
+    const row = panel.querySelector(`.cell[data-id="${CSS.escape(r.id)}"]`);
+    row?.scrollIntoView({ block: 'center' });
+    if (row) play($('.tile', row), [{ transform: 'scale(.3)' }, { transform: 'none' }], S.bouncy, { delay: 220, fill: 'backwards' });
+  },
   back: () => back(),
   cancel: () => close(false),
   close: () => close(),
@@ -652,8 +695,9 @@ const ACT = {
   move(d) {
     const saved = SAVE.edit();
     const { name } = db.recs[saved.id].f;
-    const m = core.moveItem(db, saved.id, d.store);
-    close(false);
+    // From the list it's for this trip. From All items the item itself changes store.
+    const m = inCatalog() ? core.relocateItem(db, saved.id, d.store) : core.moveItem(db, saved.id, d.store);
+    if (nav.length > 1) back(false); else close(false);
     undoable([...m.undo, ...saved.undo], `Moved ${name} to ${storeBy(d.store).name}`);
   },
   send(d) { const { name } = db.recs[d.id].f; undoable(core.moveItem(db, d.id, d.store).undo, `Moved ${name} to ${storeBy(d.store).name}`); },
@@ -727,6 +771,7 @@ const ON = {
 document.addEventListener('change', async (e) => {
   const el = e.target;
   if (el.dataset.on) { ON[el.dataset.on]({ ...el.dataset }, el); return; }
+  if (el.form?.id === 'fresh' && el.type !== 'text') { redraw({ [el.name]: el.type === 'checkbox' ? el.checked : el.value }); return; }
   if (el.name === 'zone' && el.form?.id === 'edit') {
     const look = lookOf(db.recs[el.value]?.f.name);
     $('.val', el.parentElement).textContent = db.recs[el.value]?.f.name || 'Choose';
@@ -764,6 +809,7 @@ function pushEntries(entries) {
 const SUBMIT = {
   entry() { const entries = core.parseQuick($('#q').value); if (entries.length) pushEntries(entries); },
   edit: () => document.activeElement.blur(),
+  fresh: () => document.activeElement.blur(),
   zone: () => document.activeElement.blur(),
   addzone(form) { const slug = $('.zones').dataset.store; const undo = core.addZone(db, slug, form.elements.name.value); if (undo.length) { form.reset(); undoable(undo, 'Zone added at the end'); } },
   addstore(form) { const r = core.addStore(db, form.elements.name.value); if (r) { form.reset(); document.activeElement.blur(); page().args.slug = r.slug; undoable(r.undo, r.undo.length ? 'Store added. Now describe the walk' : 'You already have that store'); panel.scrollTo({ top: 0, behavior: 'smooth' }); } },
@@ -809,6 +855,7 @@ document.addEventListener('submit', (e) => { e.preventDefault(); SUBMIT[e.target
 panel.addEventListener('input', (e) => {
   if (e.target.id === 'q' || e.target.id === 'catq') redraw({ q: e.target.value });
   else if (e.target.form?.id === 'paste' && e.target.name === 'text') redraw({ text: e.target.value });
+  else if (e.target.form?.id === 'fresh' && e.target.type === 'text') redraw({ [e.target.name]: e.target.value });
 });
 
 /* ---------- swipe a row for quick actions ---------- */

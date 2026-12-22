@@ -120,6 +120,21 @@ test('asking again next week adds it again, whether or not Alexa reuses the entr
   assert.deepEqual(onList(w.db, 'wegmans'), ['Milk']);
   assert.ok(w.list[0].done);
 });
+test('a Costco list made in Alexa later on is picked up by itself', async () => {
+  const w = world();
+  const s = w.sync();
+  w.say('milk');
+  await s.pass();
+  const shop = w.alexa.lists;
+  w.alexa.lists = async () => [...await shop(), { id: 'C', type: 'CUSTOM', name: 'Costco' }];
+  const items = w.alexa.items;
+  w.alexa.items = async (id) => (id === 'C' ? w.list.filter((i) => i.costco) : (await items()).filter((i) => !i.costco));
+  w.say('milk'); w.list.at(-1).costco = true; // known at Wegmans, but said for the Costco list
+  w.say('rotisserie chicken'); w.list.at(-1).costco = true;
+  await s.pass();
+  assert.deepEqual(onList(w.db, 'costco'), ['Milk', 'Rotisserie chicken']);
+  assert.deepEqual(onList(w.db, 'wegmans'), ['Milk']);
+});
 test('items left alone at setup stay alone', async () => {
   const w = world();
   w.say('old thing');

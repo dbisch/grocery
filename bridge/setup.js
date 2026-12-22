@@ -56,7 +56,14 @@ async function main() {
     return;
   }
 
-  say('\nThis connects your Alexa shopping list to your grocery app.\n');
+  say(`
+This connects your Alexa shopping list to your grocery app.
+
+Before you go on: this is not an official Amazon connection. Amazon doesn't offer one for lists. It signs in
+the way the Alexa phone app does and keeps that sign-in on this PC, so anyone who can use this Windows account
+could use your Amazon account. Your password passes through this program to Amazon and is not saved.
+Press Ctrl+C to stop here.
+`);
   const old = readJson(join(dataDir, 'config.json'));
   const config = await askHousehold(ask, say, old);
   await (await import('./run.js')).stop();

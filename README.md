@@ -51,8 +51,8 @@ After that it starts by itself with Windows. You can delete the folder you downl
 - New items go to your first store, unless you already have them on another store's list or usually buy them there. "Add eggs **from Costco**" picks the store. So does an Alexa list named after a store: "add eggs to my Costco list".
 - Asking for something twice doesn't double it. Saying an amount does count: "add two avocados".
 - **It isn't approved by Amazon.** Amazon closed its official list access in 2024, so this works the way the Alexa phone app does, through [alexa-remote2](https://github.com/Apollon77/alexa-remote). Amazon could break it at any time. If that happens, items stay on Alexa's list.
-- Your Amazon password is never stored. The sign-in is kept on the PC, in `%LOCALAPPDATA%\GroceryAlexa`, and works like a signed-in phone, so treat that PC accordingly.
-- Something off? Look at `%LOCALAPPDATA%\GroceryAlexa\data\bridge.log`, or run the setup again. To remove it, run `node bridge/setup.js remove`, then deregister "Grocery list" under your Amazon account's devices.
+- **Know what it can reach.** You sign in on Amazon's page, relayed through the bridge on your PC. The password isn't saved, but the resulting sign-in is, unencrypted, in `%LOCALAPPDATA%\GroceryAlexa`. It covers your Amazon account, not just the list, so anyone (or any malware) using that Windows account could use it. To end it, remove the bridge and deregister "Grocery list" under your Amazon account's devices.
+- Something off? Look at `%LOCALAPPDATA%\GroceryAlexa\data\bridge.log`, or run the setup again. To remove it, run `node bridge/setup.js remove`.
 
 ## Without live sync
 
@@ -67,6 +67,7 @@ After that it starts by itself with Windows. You can delete the folder you downl
 - **Start shopping** shows your route along the top. Tap a zone to jump to it. Checked items stay put for a moment so the list never shifts under your thumb.
 - **Menu → Sounds** adds a soft tick when you check something off. It's off to start with.
 - **Menu → Paste a list** takes a list straight from Notes. A store name on its own line switches lists.
+- **Menu → All items** is everything the app knows. Add something new there without putting it on the list, or open an item and move it to another store for good.
 - Items find their zone by keyword. Correct one once and it's remembered. To teach a whole zone, use **Menu → Stores and zones** and tap it.
 - Anything bought three times joins the usuals by itself. Turn that off per item with **One of our usuals**.
 - **Finish trip** (or **Clear checked**) is what records a purchase date, so tap it at the end of a trip.

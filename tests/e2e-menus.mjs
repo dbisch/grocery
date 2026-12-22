@@ -53,6 +53,57 @@ await step('all items: search, edit from there, and come back', async () => {
   assert.match(await page.locator('#panel [data-act=edit]', { hasText: 'Zorbnax' }).textContent(), /aisle 9/);
   await shut(page);
 });
+await step('all items: add something new without putting it on the list', async () => {
+  await tab('Wegmans');
+  const before = await listed(page);
+  await menu('catalog');
+  await page.click('#panel [data-act=fresh]');
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'name');
+  await page.click('#panel [data-act=savefresh]'); // nothing typed: stays put
+  await page.keyboard.type('coconut yogurt');
+  assert.match(await page.locator('#fresh .intro p').textContent(), /Goes in Refrigerated Dips/);
+  await page.fill('#fresh [name=note]', 'plain');
+  await page.locator('#fresh .cell', { hasText: 'One of our usuals' }).click();
+  await page.selectOption('#fresh [name=zone]', { label: '2. Raw Meat' }).catch(() => page.selectOption('#fresh [name=zone]', { index: 2 }));
+  assert.equal(await page.inputValue('#fresh [name=note]'), 'plain');
+  await page.click('#panel [data-act=savefresh]');
+  assert.match(await toast(), /Added Coconut yogurt to your Wegmans items/);
+  const cell = page.locator('#panel [data-act=edit]', { hasText: 'Coconut yogurt' });
+  assert.match(await cell.textContent(), /usual · plain/);
+  await page.fill('#catq', 'coconut yogurt');
+  assert.equal(await page.locator('#panel [data-act=fresh]').count(), 0, 'no offer to add what is there');
+  await shut(page);
+  assert.deepEqual(await listed(page), before);
+});
+await step('all items: add from the search box, for the other store, straight onto its list', async () => {
+  await menu('catalog');
+  await page.fill('#catq', 'pool noodles');
+  await page.locator('#panel [data-act=fresh]', { hasText: 'Add “pool noodles”' }).click();
+  await page.locator('#panel .seg button', { hasText: 'Costco' }).click();
+  await page.locator('#fresh .cell', { hasText: 'Put it on the list now' }).click();
+  assert.equal(await page.inputValue('#fresh [name=name]'), 'Pool noodles');
+  await page.click('#panel [data-act=savefresh]');
+  assert.equal(await page.locator('#panel [data-act=edit]', { hasText: 'Pool noodles' }).count(), 1);
+  await shut(page);
+  await tab('Costco');
+  assert.ok((await listed(page)).includes('Pool noodles'));
+});
+await step('all items: move something to the other store for good, and undo', async () => {
+  await tab('Wegmans');
+  await menu('catalog');
+  const row = page.locator('#panel [data-act=edit]', { hasText: 'Coconut yogurt' });
+  await row.click();
+  await page.locator('#edit [data-act=move]', { hasText: 'Move to Costco' }).click();
+  await page.locator('#catq').waitFor();
+  assert.equal(await row.count(), 0);
+  await page.locator('#panel .seg button', { hasText: 'Costco' }).click();
+  assert.match(await row.textContent(), /usual · plain/);
+  await page.click('#toast button');
+  assert.equal(await row.count(), 0);
+  await page.locator('#panel .seg button', { hasText: 'Wegmans' }).click();
+  assert.equal(await row.count(), 1);
+  await shut(page);
+});
 await step('pasting a Notes list fills both stores', async () => {
   await menu('paste');
   await page.fill('#paste textarea', 'Wegmans\n- [ ] Beef\n- [x] Beans\nCostco\n- Eggs\n- [ ] Cheese sticks');

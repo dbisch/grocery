@@ -254,3 +254,39 @@ test('every zone colour has a fill that small white text can be read on', async 
     assert.ok(1.05 / (lum(fill.match(/\d+/g).map(Number)) + 0.05) >= 4.5, `${n}: ${fill}`);
   }
 });
+
+test('a new catalog entry stays off the list, finds its zone, and never overwrites one you have', () => {
+  const db = c.newDb();
+  const r = c.addToCatalog(db, 'wegmans', { name: 'oat milk', note: 'the blue one', usual: true });
+  assert.equal(r.name, 'Oat milk');
+  const it = c.items(db, 'wegmans').find((i) => i.id === r.id);
+  assert.ok(!it.on && c.isUsual(it) && it.note === 'the blue one');
+  assert.match(db.recs[c.zoneOf(c.zones(db, 'wegmans'), it)].f.name, /Milk/);
+  assert.equal(c.addToCatalog(db, 'wegmans', { name: 'Oat Milks', note: 'other' }).existed, true);
+  assert.equal(db.recs[r.id].f.note, 'the blue one');
+  assert.equal(c.addToCatalog(db, 'wegmans', { name: ' ! ' }), null);
+  c.commit(db, r.undo);
+  assert.ok(!c.items(db, 'wegmans').some((i) => i.id === r.id));
+});
+test('moving an item for good takes everything with it, combines, and undoes', () => {
+  const db = c.newDb();
+  const { id } = c.addToCatalog(db, 'wegmans', { name: 'Dog treats', note: 'small ones', usual: true });
+  c.addItem(db, 'wegmans', { name: 'Dog treats', qty: 2, note: 'for the trip' });
+  c.commit(db, [[id, { 'b:2026-01-02': 1, dq: 3 }]]);
+  const before = JSON.stringify(c.items(db).sort((a, b) => a.id.localeCompare(b.id)));
+  const m = c.relocateItem(db, id, 'costco');
+  const it = c.items(db, 'costco').find((i) => i.id === m.id);
+  assert.deepEqual([it.name, it.note, it.usual, it.dq, it.on, it.qty, it.trip, c.lastBought(it)], ['Dog treats', 'small ones', 1, 3, 1, 2, 'for the trip', '2026-01-02']);
+  assert.ok(!c.items(db, 'wegmans').some((i) => i.id === id));
+  c.commit(db, m.undo);
+  const tidyUp = (s) => JSON.stringify(JSON.parse(s).map((o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null))));
+  assert.equal(tidyUp(JSON.stringify(c.items(db).sort((a, b) => a.id.localeCompare(b.id)))), tidyUp(before));
+  // already waiting at the other store: amounts add up; something in the cart doesn't bring it back
+  c.addItem(db, 'costco', { name: 'Dog treats', qty: 1 });
+  c.relocateItem(db, id, 'costco');
+  assert.equal(db.recs[m.id].f.qty, 3);
+  c.addItem(db, 'wegmans', { name: 'Salsa' }); c.setDone(db, 'i:wegmans:salsa', true);
+  c.addItem(db, 'costco', { name: 'Salsa' });
+  c.relocateItem(db, 'i:wegmans:salsa', 'costco');
+  assert.deepEqual([db.recs['i:costco:salsa'].f.on, db.recs['i:costco:salsa'].f.done ?? null, db.recs['i:costco:salsa'].f.qty], [1, null, 1]);
+});
