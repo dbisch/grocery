@@ -10,7 +10,7 @@ Do this once, on a computer. It takes about 10 minutes and doesn't need a credit
 
 1. **Create a Firebase project.** Go to [console.firebase.google.com](https://console.firebase.google.com), choose **Create a project**, name it, and turn Google Analytics off. Copy the **Project ID** shown under the name (it looks like `our-groceries-4f2a1`).
 2. **Get the tools.** Install [Node.js](https://nodejs.org) version 22 or newer. Then download this repository (**Code → Download ZIP**) and unzip it.
-3. **Publish it.** Open a terminal in the unzipped folder and run these one at a time, using your own Project ID:
+3. **Publish it.** Open a terminal in the unzipped folder (on Windows, type `cmd` in the folder's address bar and press Enter; PowerShell often blocks these commands). Run these one at a time, using your own Project ID:
 
    ```
    npx firebase-tools@latest login
@@ -32,6 +32,27 @@ To publish a later version, run the deploy command again. Phones pick it up the 
 ### Who can see the list
 
 Anyone with the household code (and passcode, if you set one) can read and change it. There are no accounts behind it, so don't put anything private in notes. The code is never stored in this repository.
+
+## Add things with Alexa
+
+Say "Alexa, add milk to the shopping list" and milk shows up in the app a few seconds later, then gets checked off in Alexa. This needs live sync, and a Windows PC at home that's on at least part of the day. While the PC is asleep, items wait on Alexa's list.
+
+1. Download this repository onto that PC (**Code → Download ZIP**) and extract it. It needs [Node.js](https://nodejs.org) 22.19 or newer, the same as publishing does.
+2. In the extracted folder, type `cmd` in the address bar, press Enter, and run:
+
+   ```
+   node bridge/setup.js
+   ```
+
+3. Answer its questions, and sign in to Amazon when your browser opens. It ends with a live test.
+
+After that it starts by itself with Windows. You can delete the folder you downloaded.
+
+- New items go to your first store, unless you already have them on another store's list or usually buy them there. "Add eggs **from Costco**" picks the store. So does an Alexa list named after a store: "add eggs to my Costco list".
+- Asking for something twice doesn't double it. Saying an amount does count: "add two avocados".
+- **It isn't approved by Amazon.** Amazon closed its official list access in 2024, so this works the way the Alexa phone app does, through [alexa-remote2](https://github.com/Apollon77/alexa-remote). Amazon could break it at any time. If that happens, items stay on Alexa's list.
+- Your Amazon password is never stored. The sign-in is kept on the PC, in `%LOCALAPPDATA%\GroceryAlexa`, and works like a signed-in phone, so treat that PC accordingly.
+- Something off? Look at `%LOCALAPPDATA%\GroceryAlexa\data\bridge.log`, or run the setup again. To remove it, run `node bridge/setup.js remove`, then deregister "Grocery list" under your Amazon account's devices.
 
 ## Without live sync
 
@@ -61,12 +82,14 @@ Anyone with the household code (and passcode, if you set one) can read and chang
 | `public/motion.js` | Springs, transitions, haptics and sounds. |
 | `public/look.js`, `public/icons.js` | Each zone's colour and icon. |
 | `firestore.rules` | Database access rules. |
+| `bridge/` | The Alexa bridge that runs on a home PC. |
 
 ```
 npm start          # try it at http://localhost:5173
 npm test           # list logic
 npm run test:ui    # browser tests (needs Playwright)
 npm run test:sync  # two phones on the Firestore emulator (needs Playwright, firebase-tools, Java)
+npm run test:bridge  # the Alexa bridge against a stand-in for Amazon (needs the same)
 ```
 
 `public/vendor/firestore.js` is the Firebase JS SDK 13.5.1 (Apache 2.0), bundled with esbuild from the exports `sync.js` uses. To host somewhere other than Firebase Hosting, paste your web config into `public/config.js`.

@@ -1,0 +1,7 @@
+{
+  "name": "grocery-alexa-bridge",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.19" },
+  "dependencies": { "alexa-remote2": "9.0.0" }
+}
