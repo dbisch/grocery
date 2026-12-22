@@ -1,8 +1,8 @@
-# Checks the Alexa bridge on Windows, where it runs, against a stand-in for Amazon.
-name: Alexa bridge
+# Checks what runs on the Windows PC: publishing, and the Alexa bridge (against a stand-in for Amazon).
+name: Windows
 on:
   push:
-    paths: ['bridge/**', 'public/core.js', 'public/seed.js', 'tests/*bridge*', 'tests/fake-amazon.mjs', 'tests/helpers.mjs', 'scripts/serve.js', '.github/workflows/bridge.yml']
+    paths: ['bridge/**', 'public/**', 'scripts/**', 'tests/**', 'package.json', '.gitattributes', '.github/workflows/bridge.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,5 +20,8 @@ jobs:
       - run: npm install --no-save --no-package-lock --no-audit --no-fund playwright
       - run: npx playwright install chromium-headless-shell
       - run: npm test
+      - run: node scripts/stamp.js
+      - run: node tests/e2e-update.mjs
+        timeout-minutes: 3
       - run: npx --yes firebase-tools@16.0.1 emulators:exec --only firestore --project demo-grocery "node tests/e2e-bridge.mjs"
         timeout-minutes: 6
