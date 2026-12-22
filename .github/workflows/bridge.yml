@@ -2,7 +2,8 @@
 name: Alexa bridge
 on:
   push:
-    paths: ['bridge/**', 'public/core.js', 'public/seed.js', 'tests/*bridge*', 'tests/fake-amazon.mjs', '.github/workflows/bridge.yml']
+    paths: ['bridge/**', 'public/core.js', 'public/seed.js', 'tests/*bridge*', 'tests/fake-amazon.mjs', 'tests/helpers.mjs', 'scripts/serve.js', '.github/workflows/bridge.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
