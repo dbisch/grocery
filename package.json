@@ -1,0 +1,12 @@
+{
+  "name": "grocery",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "stamp": "node scripts/stamp.js",
+    "test": "node --test tests/core.test.js",
+    "test:ui": "node tests/e2e-ui.mjs",
+    "test:sync": "firebase emulators:exec --only firestore --project demo-grocery 'node tests/rules.mjs && node tests/e2e-sync.mjs'"
+  }
+}

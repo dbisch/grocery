@@ -1,0 +1,67 @@
+# Groceries
+
+A shared grocery list for two phones. Each store has its own list, sorted in the order you walk it. It opens and works with no signal, and catches up when signal returns.
+
+It's a plain web app: no build step, no accounts, no monthly cost.
+
+## Turn on live sync
+
+Do this once, on a computer. It takes about 10 minutes and doesn't need a credit card.
+
+1. **Create a Firebase project.** Go to [console.firebase.google.com](https://console.firebase.google.com), choose **Create a project**, name it, and turn Google Analytics off. Copy the **Project ID** shown under the name (it looks like `our-groceries-4f2a1`).
+2. **Get the tools.** Install [Node.js](https://nodejs.org) version 22 or newer. Then download this repository (**Code → Download ZIP**) and unzip it.
+3. **Publish it.** Open a terminal in the unzipped folder and run these one at a time, using your own Project ID:
+
+   ```
+   npx firebase-tools@latest login
+   npx firebase-tools@latest apps:create web groceries --project YOUR-PROJECT-ID
+   npx firebase-tools@latest deploy --project YOUR-PROJECT-ID
+   ```
+
+   The last command creates the database, sets its access rules and publishes the app. It ends with your address: `https://YOUR-PROJECT-ID.web.app`. There are no keys to copy; the app reads its settings from Firebase Hosting.
+
+   If the deploy stops with a Firestore error, open **Firestore Database** in the Firebase console, choose **Create database** (production mode), and run the deploy command again.
+
+4. **On each iPhone,** open that address in Safari, then **Share → Add to Home Screen**. Always use the Home Screen icon: it keeps its own copy of the list, separate from Safari's.
+5. **Link the phones.** On the first: **Menu → Live sync → Start a household**. On the second: **Menu → Live sync**, enter the code, **Join**.
+
+A green dot on the menu button means both phones are up to date. Yellow means offline or connecting; nothing is lost.
+
+To publish a later version, run the deploy command again. Phones pick it up the second time they open the app.
+
+### Who can see the list
+
+Anyone with the household code (and passcode, if you set one) can read and change it. There are no accounts behind it, so don't put anything private in notes. The code is never stored in this repository.
+
+## Without live sync
+
+- **Menu → Share or merge list link** puts the current list inside a link. Opening it on the other phone merges the two lists. Sending the same link twice does no harm.
+- Links open in Safari, not in the Home Screen app. To merge into the app, copy the link and use **Menu → Paste a list**.
+- **Menu → Backup and restore** saves everything to a file.
+
+## Good to know
+
+- Type several items at once: `milk x2, 5 lb potatoes, taco shells (hard)`.
+- **Menu → Paste a list** takes a list straight from Notes. A store name on its own line switches lists.
+- Items find their zone by keyword. Correct one once and it's remembered. To teach a whole zone, use **Menu → Stores and zones** and tap it.
+- Anything bought three times joins the usuals by itself. Turn that off per item with **One of our usuals**.
+- "Clear checked" is what records a purchase date, so tap it at the end of a trip.
+
+## For developers
+
+| File | What it does |
+| --- | --- |
+| `public/core.js` | All list logic: merging, zones, parsing, share links. No DOM or network. |
+| `public/seed.js` | Starting stores, zones, keywords and usuals. |
+| `public/sync.js` | Firestore sync. |
+| `public/app.js` | Screens and taps. |
+| `firestore.rules` | Database access rules. |
+
+```
+npm start          # try it at http://localhost:5173
+npm test           # list logic
+npm run test:ui    # browser test (needs Playwright)
+npm run test:sync  # two phones on the Firestore emulator (needs Playwright, firebase-tools, Java)
+```
+
+`public/vendor/firestore.js` is the Firebase JS SDK 13.5.1 (Apache 2.0), bundled with esbuild from the exports `sync.js` uses. To host somewhere other than Firebase Hosting, paste your web config into `public/config.js`.

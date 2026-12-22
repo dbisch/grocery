@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Groceries</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1f6b3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Groceries">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="core.js">
+<link rel="modulepreload" href="seed.js">
+</head>
+<body>
+<header id="top">
+  <div class="bar">
+    <nav id="tabs" aria-label="Stores"></nav>
+    <button class="menu" data-act="sheet" data-sheet="menu" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><i id="dot"></i></button>
+  </div>
+  <div id="note" role="status" hidden></div>
+  <form id="add" autocomplete="off">
+    <div id="target" role="group" aria-label="Add to which store"></div>
+    <div class="field">
+      <input id="q" type="text" enterkeyhint="done" autocapitalize="sentences" autocorrect="on" maxlength="300">
+      <button type="submit" id="go">Add</button>
+    </div>
+    <div id="hits"></div>
+  </form>
+  <div id="shopbar" hidden></div>
+</header>
+<main id="main"></main>
+<footer id="foot"></footer>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="sheet"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "firestore": { "database": "(default)", "location": "nam5", "rules": "firestore.rules" },
+  "hosting": {
+    "public": "public",
+    "predeploy": ["node scripts/stamp.js"],
+    "ignore": ["**/.*"],
+    "headers": [
+      { "source": "**", "headers": [
+        { "key": "Cache-Control", "value": "no-cache" },
+        { "key": "X-Robots-Tag", "value": "noindex" },
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ] }
+    ]
+  },
+  "emulators": { "firestore": { "host": "127.0.0.1", "port": 8080 }, "ui": { "enabled": false } }
+}

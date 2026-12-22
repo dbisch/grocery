@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // A room's id is a hash of its code + passcode. Knowing it is what grants access:
+    // rooms cannot be listed or searched, and nothing outside a room is readable.
+    match /rooms/{room}/r/{rec} {
+      allow read: if room.matches('^[0-9a-f]{64}$');
+      allow create, update: if room.matches('^[0-9a-f]{64}$')
+        && rec.size() < 220
+        && request.resource.data.keys().hasOnly(['f', 't'])
+        && request.resource.data.f is map && request.resource.data.t is map
+        && request.resource.data.f.size() < 1500;
+    }
+  }
+}

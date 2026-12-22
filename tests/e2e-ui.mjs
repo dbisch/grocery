@@ -1,0 +1,180 @@
+// Browser test of everything that works without a backend. Run: npm run test:ui (needs Playwright)
+import assert from 'node:assert/strict';
+import { chromium, phone, serve, step, finish, listed, until } from './helpers.mjs';
+
+const server = await serve(5181);
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ ...phone, permissions: ['clipboard-read', 'clipboard-write'] });
+ctx.setDefaultTimeout(6000);
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+await page.goto(server.url);
+const tab = (n) => page.locator('#tabs button', { hasText: n }).click();
+const add = async (t) => { await page.fill('#q', t); await page.press('#q', 'Enter'); };
+const toast = () => page.locator('#toast span').textContent();
+const menu = async (n) => { await page.click('.menu'); await page.locator('#sheet .nav button', { hasText: n }).click(); };
+
+await step('stores are separate and one tap apart', async () => {
+  assert.deepEqual(await page.$$eval('#tabs button', (b) => b.map((x) => x.textContent)), ['All', 'Wegmans', 'Costco']);
+  await tab('Wegmans');
+  await add('toilet paper, milk, 2 avocados, bread, Frozen peas');
+  assert.deepEqual(await listed(page), ['Bread', 'Avocados', 'Frozen peas', 'Milk', 'Toilet paper']);
+  assert.deepEqual(await page.$$eval('.stop h3 i', (e) => e.map((x) => x.textContent)), ['1', '4', '6', '11', '16']);
+  await tab('Costco');
+  assert.deepEqual(await listed(page), []);
+});
+await step('duplicate bumps the quantity, undo reverses it', async () => {
+  await tab('Wegmans');
+  await add('Milk');
+  assert.match(await toast(), /already on the list. Now ×2/);
+  await page.click('#toast button');
+  assert.equal(await page.locator('.row', { hasText: 'Milk' }).locator('.qty').count(), 0);
+});
+await step('usuals tray toggles, and warns when it is on the other list', async () => {
+  await tab('Costco');
+  await page.locator('.chip', { hasText: 'Butter' }).click();
+  assert.deepEqual(await listed(page), ['Butter']);
+  await add('milk');
+  assert.match(await toast(), /Also on your Wegmans list/);
+  await page.locator('.chip', { hasText: 'Butter' }).click();
+  assert.deepEqual(await listed(page), ['Milk']);
+});
+await step('suggestions add on tap', async () => {
+  await tab('Wegmans');
+  await page.fill('#q', 'pea');
+  await page.locator('#hits button', { hasText: 'Peanut butter' }).click();
+  assert.ok((await listed(page)).includes('Peanut butter'));
+  await page.evaluate(() => document.activeElement.blur());
+});
+await step('edit: note, quantity, zone and move to the other store', async () => {
+  await page.locator('.row .body', { hasText: 'Avocados' }).click();
+  await page.fill('#edit [name=note]', 'Bag of 6 <b>');
+  await page.locator('#edit [data-act=step][data-by="1"]').first().click();
+  await page.click('#edit [type=submit]');
+  const row = page.locator('.row', { hasText: 'Avocados' });
+  assert.equal(await row.locator('small').textContent(), 'Bag of 6 <b>');
+  assert.equal(await row.locator('.qty').textContent(), '×3');
+  await page.locator('.row .body', { hasText: 'Avocados' }).click();
+  await page.click('#edit [data-act=move]');
+  assert.ok(!(await listed(page)).includes('Avocados'));
+  await tab('Costco');
+  assert.ok((await listed(page)).includes('Avocados'));
+});
+await step('an unknown item shows first and remembers the zone you give it', async () => {
+  await tab('Wegmans');
+  await add('Zorbnax');
+  assert.equal((await listed(page))[0], 'Zorbnax');
+  await page.locator('.row .body', { hasText: 'Zorbnax' }).click();
+  await page.selectOption('#edit [name=zone]', { label: '2. Deli' });
+  await page.click('#edit [type=submit]');
+  assert.deepEqual((await listed(page)).slice(0, 2), ['Bread', 'Zorbnax']);
+});
+await step('shopping mode: tick, undo, clear, last bought', async () => {
+  await page.locator('#foot button', { hasText: 'Start shopping' }).click();
+  assert.ok(!(await page.isVisible('#add')));
+  const box = await page.locator('.shop .row').first().boundingBox();
+  assert.ok(box.height >= 64 && box.width > 350);
+  const n = (await listed(page)).length;
+  await page.locator('.route .row', { hasText: 'Bread' }).click();
+  assert.equal((await listed(page)).length, n - 1);
+  assert.match(await toast(), /Bread checked off/);
+  await page.click('#toast button');
+  assert.equal((await listed(page)).length, n);
+  await page.locator('.route .row', { hasText: 'Bread' }).click();
+  await page.locator('.route .row', { hasText: 'Milk' }).click();
+  await page.locator('#foot button', { hasText: 'Clear checked (2)' }).click();
+  await page.locator('#foot button', { hasText: 'Exit' }).click();
+  assert.deepEqual((await page.$$eval('.chip', (c) => c.slice(0, 2).map((x) => x.textContent))).sort(), ['Bread', 'Milk']);
+  await page.locator('#foot button', { hasText: 'Restock' }).click();
+  assert.match(await page.locator('.cat button').first().textContent(), /Bought today, 1 time/);
+  await page.locator('.cat button', { hasText: 'Eggs' }).click();
+  assert.equal(await page.locator('.cat button', { hasText: 'Eggs' }).getAttribute('aria-pressed'), 'true');
+  await page.click('[data-act=close]');
+});
+await step('leaving a shop with checked items offers to clear that store, even after switching tabs', async () => {
+  await tab('Costco'); await page.locator('#foot button', { hasText: 'Start shopping' }).click();
+  await page.locator('.route .row').first().click();
+  await page.locator('#foot button', { hasText: 'Exit' }).click();
+  await tab('Wegmans');
+  await page.locator('#toast button', { hasText: 'Clear' }).click();
+  await tab('Costco');
+  assert.equal(await page.locator('.done').count(), 0);
+  await tab('Wegmans');
+});
+await step('zones: arrows, dragging and plain language', async () => {
+  await menu('Stores and zones');
+  const order = () => page.$$eval('.zones .name', (e) => e.map((x) => x.lastElementChild.textContent));
+  await page.locator('.mv[aria-label="Move Deli up"]').click();
+  assert.deepEqual((await order()).slice(0, 2), ['Deli', 'Bakery & Breads']);
+  const a = await page.locator('.grip').nth(0).boundingBox();
+  const b = await page.locator('.grip').nth(3).boundingBox();
+  await page.mouse.move(a.x + 20, a.y + 20); await page.mouse.down();
+  await page.mouse.move(a.x + 20, b.y + 40, { steps: 6 }); await page.waitForTimeout(120); await page.mouse.up();
+  assert.deepEqual((await order()).slice(0, 4), ['Bakery & Breads', 'Raw Meat', 'Produce', 'Deli']);
+  await page.fill('#describe textarea', 'Produce -> Deli -> Pet food -> Dairy -> Frozen');
+  await page.click('#describe button');
+  const o = await order();
+  assert.deepEqual([o[0], o[1], o[2], o[4], o.length], ['Produce', 'Deli', 'Pet food', 'Frozen', 17]);
+  await page.click('#toast button');
+  assert.equal((await order())[0], 'Bakery & Breads');
+  await page.click('[data-act=close]');
+});
+await step('pasting a Notes list fills both stores', async () => {
+  await menu('Paste a list');
+  await page.fill('#paste textarea', 'Wegmans\n- [ ] Beef\n- [x] Beans\nCostco\n- Eggs\n- [ ] Cheese sticks');
+  assert.match(await page.locator('#paste .main').textContent(), /Add 3 items/);
+  await page.check('#paste [name=checked]');
+  await page.click('#paste .main');
+  assert.ok((await listed(page)).includes('Beans'));
+  await tab('Costco');
+  assert.ok((await listed(page)).includes('Cheese sticks'));
+});
+await step('list link merges into a second phone', async () => {
+  await page.evaluate(() => { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); });
+  await page.click('.menu'); await page.locator('#sheet .nav button', { hasText: 'Share or merge' }).click();
+  await until(async () => /copied/.test(await page.locator('#toast span').textContent()), 'copied');
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  console.log(`     link length: ${link.length}`);
+  await page.click('[data-act=close]');
+  const c2 = await browser.newContext(phone);
+  const p2 = await c2.newPage();
+  await p2.goto(link);
+  await p2.click('[data-act=domerge]');
+  assert.deepEqual(await listed(p2), await (async () => { await tab('All'); return listed(page); })());
+  assert.ok(!p2.url().includes('#list'));
+  await c2.close();
+});
+await step('backup and restore', async () => {
+  await menu('Backup and restore');
+  const [dl] = await Promise.all([page.waitForEvent('download').catch(() => null), page.evaluate(() => { Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true }); document.querySelector('[data-act=export]').click(); })]);
+  const path = await dl.path();
+  await page.click('[data-act=close]');
+  await tab('Costco');
+  const before = await listed(page);
+  await add('Kayak');
+  await menu('Backup and restore');
+  await page.setInputFiles('#file', { name: 'b.json', mimeType: 'application/json', buffer: await (await import('node:fs/promises')).readFile(path) });
+  await page.click('[data-act=restore]');
+  assert.deepEqual(await listed(page), before);
+});
+await step('reopens and checks off with no network at all', async () => {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await until(() => page.evaluate(async () => { for (const k of await caches.keys()) if ((await (await caches.open(k)).keys()).length >= 12) return true; return false; }), 'offline cache');
+  await page.reload();
+  server.stop();
+  await ctx.setOffline(true);
+  await page.reload();
+  const n = (await listed(page)).length;
+  assert.ok(n > 0);
+  await page.locator('.route .tick').first().click();
+  await page.reload();
+  assert.equal((await listed(page)).length, n - 1);
+});
+await step('no page errors, no sideways scroll', async () => {
+  assert.deepEqual(errors, []);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+await browser.close();
+server.stop();
+finish();
