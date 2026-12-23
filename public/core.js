@@ -6,7 +6,9 @@
 //
 // Record ids:  s:<store>   z:<store>:<zone>   i:<store>:<normalized name>
 // An item's id comes from its name, so "milk" and "Milk" are the same record by construction.
+import { isWord, spell, zoneByKind } from './lexicon.js';
 import { seedRecords, guessKeywords } from './seed.js';
+import { norm, plain, slips, typo, words } from './words.js';
 
 const DAY = 86400000;
 const MAX_QTY = 99;
@@ -14,19 +16,7 @@ const MAX_T = 4e12;
 
 /* ---------- names ---------- */
 
-function stem(w) {
-  if (w.length < 3) return w;
-  if (/(ies|ie)$/.test(w)) return w.replace(/(ies|ie)$/, 'i');
-  if (/y$/.test(w) && !/[aeiou]y$/.test(w)) return w.slice(0, -1) + 'i';
-  if (/(ch|sh|x|ss|zz|o)es$/.test(w)) return w.slice(0, -2);
-  if (/s$/.test(w) && !/(ss|us|is)$/.test(w)) return w.slice(0, -1);
-  return w;
-}
-export function words(s) {
-  return String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f'’‘`]/g, '').toLowerCase()
-    .replace(/[^\p{L}\p{N}%]+/gu, ' ').trim().split(' ').filter(Boolean).map(stem);
-}
-export const norm = (s) => words(s).join('-');
+export { norm, words };
 export function itemId(store, name) {
   return `i:${store}:${norm(name).slice(0, 90) || encodeURIComponent(String(name).trim()).slice(0, 90)}`;
 }
@@ -115,11 +105,16 @@ export function commit(db, patches, now = Date.now()) {
 const live = (r) => !!r && !r.f.del && !!r.f.name;
 const view = (db, id) => ({ id, ...db.recs[id].f });
 
-export function stores(db) {
+// Every list, quick lists included, and the real stores among them.
+export function lists(db) {
   return Object.keys(db.recs).filter((id) => id.startsWith('s:') && live(db.recs[id])).map((id) => ({ ...view(db, id), slug: id.slice(2) }))
     .sort((a, b) => (a.pos ?? 99) - (b.pos ?? 99) || a.name.localeCompare(b.name));
 }
+export const stores = (db) => lists(db).filter((s) => !s.tmp);
+export const isQuick = (db, store) => !!db.recs[`s:${store}`]?.f.tmp;
+// A quick list has no layout of its own, so it borrows the first store's to sort and label things.
 export function zones(db, store) {
+  if (isQuick(db, store)) store = stores(db)[0]?.slug;
   const order = db.recs[`s:${store}`]?.f.zones || [];
   const at = (id) => { const i = order.indexOf(id); return i < 0 ? 1e6 : i; };
   return Object.keys(db.recs).filter((id) => id.startsWith(`z:${store}:`) && live(db.recs[id])).map((id) => view(db, id))
@@ -159,7 +154,17 @@ export function guessZone(zoneList, name) {
       }
     }
   }
-  return best;
+  return best || likelyZone(zoneList, name, w);
+}
+// Nothing in the store's own keywords fits, so fall back on general knowledge and fixing typos.
+const likely = new Map();
+function likelyZone(zoneList, name, w) {
+  const key = `${zoneList.map((z) => `${z.id}${z.name}${(z.kw || '').length}`).join()}|${name}`;
+  if (!likely.has(key)) {
+    if (likely.size > 2000) likely.clear();
+    likely.set(key, zoneByKind(zoneList, w, keywordsOf));
+  }
+  return likely.get(key);
 }
 export function zoneOf(zoneList, it) {
   return it.zone && zoneList.some((z) => z.id === it.zone) ? it.zone : guessZone(zoneList, it.name);
@@ -280,6 +285,7 @@ export function addItem(db, store, entry) {
   } else {
     f.qty = clampQty(entry.qty || cur.dq || 1);
     f.trip = entry.note || null;
+    if (known && cur.on && cur.done) f[`b:${localDay(cur.done)}`] = 1; // it was bought before it was wanted again
   }
   const undo = commit(db, [[id, f]]);
   return { id, status, undo, name: db.recs[id].f.name, qty: f.qty };
@@ -294,10 +300,113 @@ export function localDay(ms) {
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+// Takes checked items off the list and remembers the day they were bought: all of them, or just `ids`.
 // Purchases are stored one field per day, so if both phones clear the same trip it counts once.
-export function clearChecked(db, store) {
-  const done = items(db, store).filter((it) => it.on && it.done);
-  return { count: done.length, undo: commit(db, done.map((it) => [it.id, { on: null, done: null, qty: null, trip: null, [`b:${localDay(it.done)}`]: 1 }])) };
+export function clearChecked(db, store, ids) {
+  const done = items(db, store).filter((it) => it.on && it.done && (!ids || ids.includes(it.id)));
+  const patches = [];
+  for (const it of done) {
+    const day = { [`b:${localDay(it.done)}`]: 1 };
+    const off = { on: null, done: null, qty: null, trip: null };
+    if (!isQuick(db, storeOf(it.id))) { patches.push([it.id, { ...off, ...day }]); continue; }
+    patches.push([it.id, off]);
+    const home = homeOf(db, it);
+    if (home) patches.push([itemId(home, it.name), day]);
+  }
+  return { count: done.length, undo: commit(db, patches) };
+}
+
+/* ---------- quick lists: for one stop, then gone ---------- */
+
+// The store an item on a quick list belongs to, if any store knows it.
+function homeOf(db, it) {
+  const knows = (s) => live(db.recs[`s:${s}`]) && live(db.recs[itemId(s, it.name)]);
+  return it.from && knows(it.from) ? it.from : stores(db).find((s) => knows(s.slug))?.slug || null;
+}
+// `from` = stores whose unchecked items come along.
+export function addQuickList(db, name, from = [], now = Date.now()) {
+  const slug = `quick-${now.toString(36)}`;
+  const undo = commit(db, [[`s:${slug}`, { name: tidy(name, 40) || 'Quick stop', tmp: 1, made: now, pos: 90, color: 'orange', zones: [] }]]);
+  let moved = 0;
+  for (const s of from) for (const it of items(db, s)) if (it.on && !it.done) { undo.unshift(...bring(db, it.id, slug).undo); moved++; }
+  return { slug, moved, undo };
+}
+// Move something from a store's list to a quick list, remembering where it came from.
+export function bring(db, id, quick) {
+  const m = moveItem(db, id, quick);
+  return { id: m.id, undo: [...commit(db, [[m.id, { from: storeOf(id) }]]), ...m.undo] };
+}
+// Done with it: what was bought is remembered at its own store, what wasn't goes back there, and the list goes away.
+export function endQuickList(db, slug) {
+  const undo = [];
+  const did = (patches) => undo.unshift(...commit(db, patches));
+  const back = [];
+  let bought = 0;
+  for (const it of items(db, slug)) {
+    const home = homeOf(db, it);
+    if (it.on && it.done) { bought++; if (home) did([[itemId(home, it.name), { [`b:${localDay(it.done)}`]: 1 }]]); }
+    if (it.on && !it.done) {
+      const to = home || (it.from && live(db.recs[`s:${it.from}`]) ? it.from : stores(db)[0]?.slug);
+      const cur = db.recs[itemId(to, it.name)]?.f;
+      if (!(live(db.recs[itemId(to, it.name)]) && cur.on && !cur.done)) undo.unshift(...addItem(db, to, { name: it.name, qty: it.qty, note: it.trip }).undo);
+      back.push(to);
+    }
+    did([[it.id, { del: 1, on: null, done: null, qty: null, trip: null }]]);
+  }
+  did([[`s:${slug}`, { del: 1 }]]);
+  return { undo, bought, back: back.length, to: [...new Set(back)] };
+}
+export const staleQuickLists = (db, now = Date.now()) => lists(db).filter((s) => s.tmp && now - (s.made || 0) > 2 * DAY);
+
+/* ---------- making sense of something typed quickly ---------- */
+
+// What was meant: something you already have ("known"), a misspelling of it ("close"), a misspelling
+// of a common word ("fixed"), or something "new". `name` is what would be added.
+export function understand(db, store, text) {
+  const e = typeof text === 'string' ? parseEntry(text) : text;
+  if (!norm(e.name)) return null;
+  const zs = zones(db, store);
+  const here = items(db, store);
+  const pool = [...here, ...stores(db).filter((s) => s.slug !== store).flatMap((s) => items(db, s.slug))];
+  const say = (kind, name) => {
+    const it = here.find((i) => i.id === itemId(store, name));
+    return { kind, name: it?.name || name, typed: e.name, qty: e.qty, note: e.note, on: !!(it?.on && !it.done), zone: zs.find((z) => z.id === zoneOf(zs, it || { name })) || null };
+  };
+  const w = words(e.name);
+  const same = pool.find((i) => norm(i.name) === norm(e.name));
+  if (same) return say('known', same.name);
+
+  const mine = new Set(pool.flatMap((i) => words(i.name)));
+  const odd = w.filter((x) => !mine.has(x) && !isWord(x) && /^\p{L}{3,}$/u.test(x));
+  if (!odd.length) return say('new', e.name);
+  // Every word has to line up, and only words nobody has heard of may be misspelled: pears are not peas.
+  const lines = (c) => c.length === w.length && w.every((x) => c.some((y) => x === y || (odd.includes(x) && typo(x, y))));
+  const run = w.join('');
+  const close = pool.find((i) => lines(words(i.name))) || pool.find((i) => { const c = words(i.name).join(''); return c === run || typo(c, run); });
+  if (close) return say('close', close.name);
+  if (run.length >= 4) { // the start of exactly one thing you have
+    const slack = run.length < 5 ? 0 : run.length < 8 ? 1 : 2; // half-typed and misspelled at once
+    const starts = pool.filter((i) => {
+      const c = words(i.name).join('');
+      return c.startsWith(run) || (slack && c[0] === run[0] && [-1, 0, 1].some((n) => c.length > run.length + n && slips(run, c.slice(0, run.length + n), slack) <= slack));
+    });
+    if (starts.length && starts.every((i) => norm(i.name) === norm(starts[0].name))) return say('close', starts[0].name);
+  }
+  const raw = plain(e.name);
+  const fixed = raw.map((x, i) => {
+    if (!odd.includes(w[i])) return x;
+    const f = spell(w[i]);
+    if (!f) return null;
+    return /s$/.test(x) && !/s$/.test(f.as) ? f.as.replace(/([^aeiou])y$/, '$1ie') + 's' : f.as;
+  });
+  if (fixed.every(Boolean)) { const n = fixed.join(' '); return say('fixed', n[0].toUpperCase() + n.slice(1)); }
+  return say('new', e.name);
+}
+// Things to offer while typing: this list's own items first, then what other stores know.
+export function suggest(db, store, text, max = 6) {
+  const out = [];
+  for (const s of [store, ...stores(db).map((x) => x.slug)]) for (const it of search(db, s, text, max)) if (!out.some((o) => norm(o.name) === norm(it.name))) out.push(it);
+  return out.slice(0, max);
 }
 export function moveItem(db, id, toStore) {
   const it = db.recs[id].f;

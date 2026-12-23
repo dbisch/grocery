@@ -5,7 +5,7 @@
 <title>Groceries</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#1c1f24">
+<meta name="theme-color" content="#17181a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Groceries">
@@ -13,27 +13,26 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preload" href="fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <link rel="modulepreload" href="core.js">
+<link rel="modulepreload" href="words.js">
+<link rel="modulepreload" href="lexicon.js">
 <link rel="modulepreload" href="seed.js">
 <link rel="modulepreload" href="look.js">
 <link rel="modulepreload" href="motion.js">
 <link rel="modulepreload" href="icons.js">
+<script>try { const t = JSON.parse(localStorage.getItem('grocery.ui.v1'))?.theme; if (t) document.documentElement.dataset.theme = t; } catch { /* first visit */ }</script>
 </head>
 <body>
 <svg id="sprite" aria-hidden="true" hidden></svg>
-<div id="sky" aria-hidden="true"></div>
-<div id="bar"><b id="barname" aria-hidden="true"></b><div id="route" role="group" aria-label="Zones on this trip"></div></div>
-<button id="more" class="round clear" data-act="menu" aria-label="Menu"></button>
+<header id="top"></header>
 <main id="main"></main>
 <div id="dock">
-  <div class="plan">
-    <nav id="tabs" class="seg glass" aria-label="Lists"></nav>
-    <button id="plus" class="round" data-act="add" aria-label="Add items"></button>
-  </div>
-  <div class="trip glass" id="trip"></div>
+  <nav id="tabs" class="tabs" aria-label="Lists"></nav>
+  <div id="trip"></div>
 </div>
-<div id="toast" class="glass" role="status" aria-live="polite" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="sheet"><div id="panel"></div></dialog>
 <script type="module" src="app.js"></script>
 </body>

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import * as c from '../public/core.js';
@@ -244,19 +245,16 @@ test('room ids ignore case and dashes but not the passcode', async () => {
   assert.match(c.newCode(), /^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
 });
 
-test('every zone colour has a fill that small white text can be read on', async () => {
-  const { lookOf } = await import('../public/look.js');
-  const lum = (rgb) => rgb.reduce((n, c, i) => { const v = c / 255; return n + [0.2126, 0.7152, 0.0722][i] * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
-  const db = c.newDb();
-  const names = c.stores(db).flatMap((s) => c.zones(db, s.slug).map((z) => z.name));
-  assert.ok(names.length > 20);
-  for (const n of [null, 'Mystery', ...names]) {
-    const { icon, fill } = lookOf(n);
-    assert.ok(icon);
-    assert.ok(1.05 / (lum(fill.match(/\d+/g).map(Number)) + 0.05) >= 4.5, `${n}: ${fill}`);
+test('text is readable on every surface, light and dark', async () => {
+  const css = await readFile(new URL('../public/style.css', import.meta.url), 'utf8');
+  const hex = (name, dark) => css.match(new RegExp(`--${name}: light-dark\\((#\\w+), ?(#\\w+)\\)`))[dark ? 2 : 1].replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+  const lum = (h) => [1, 3, 5].reduce((n, k, i) => { const v = parseInt(h.slice(k, k + 2), 16) / 255; return n + [0.2126, 0.7152, 0.0722][i] * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const dark of [false, true]) for (const [text, on, need] of [['ink', 'page', 7], ['ink', 'card', 7], ['over', 'ink', 7], ['soft', 'card', 4.5], ['soft', 'page', 4.5], ['soft', 'fill', 4.5], ['grey', 'page', 3], ['bad', 'card', 4.5], ['ring', 'card', 2.3]]) {
+    const r = ratio(hex(text, dark), hex(on, dark));
+    assert.ok(r >= need, `${text} on ${on}, ${dark ? 'dark' : 'light'}: ${r.toFixed(2)}`);
   }
 });
-
 test('a new catalog entry stays off the list, finds its zone, and never overwrites one you have', () => {
   const db = c.newDb();
   const r = c.addToCatalog(db, 'wegmans', { name: 'oat milk', note: 'the blue one', usual: true });
@@ -294,4 +292,68 @@ test('moving an item for good takes everything with it, combines, and undoes', (
 });
 test('the version stamp matches the files', () => {
   execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/stamp.js', import.meta.url)), '--check']);
+});
+
+test('typed quickly: finds what you have, fixes typos, and leaves real words alone', () => {
+  const db = c.newDb();
+  const say = (t, s = 'wegmans') => { const u = c.understand(db, s, t); return [u.kind, u.name, u.qty, u.zone?.name.split(/[ &]/)[0] ?? null]; };
+  assert.deepEqual(say('MILKS'), ['known', 'Milk', null, 'Milk']);
+  assert.deepEqual(say('tolet paper'), ['close', 'Toilet paper', null, 'Paper']);
+  assert.deepEqual(say('papertowels'), ['close', 'Paper towels', null, 'Paper']);
+  assert.deepEqual(say('tolet pap'), ['close', 'Toilet paper', null, 'Paper']);
+  assert.deepEqual(say('2 avacados'), ['fixed', 'Avocados', 2, 'Produce']);
+  assert.deepEqual(say('strawberrys'), ['fixed', 'Strawberries', null, 'Produce']);
+  assert.deepEqual(say('walnts', 'costco'), ['close', 'Walnuts', null, 'Snacks']);
+  assert.deepEqual(say('butter'), ['known', 'Butter', null, 'Refrigerated'], 'known from the other store, placed in this one');
+  for (const real of ['Pears', 'Silk', 'Tires', 'Kiwi', 'Whole milk', 'Almond butter']) assert.equal(say(real)[1], real);
+  assert.equal(c.understand(db, 'wegmans', ' ?! '), null);
+});
+test('new things are placed by general knowledge, in whatever zones a store has', () => {
+  const db = c.newDb();
+  const at = (s, n) => { const z = c.guessZone(c.zones(db, s), n); return z && db.recs[z].f.name; };
+  for (const [n, w] of [['Charmin', 'Paper Goods & Cleaning'], ['Chobani', 'Refrigerated Dips & Cultured Dairy'], ['Gnocchi', 'Pasta'], ['Cheerios', 'Coffee & Cereal'], ['Kimchi', 'International / Mexican & Rice'], ['Dog food', null], ['Zorbnax', null]]) assert.equal(at('wegmans', n), w, n);
+  assert.equal(at('costco', 'Tylenol'), 'Center Aisles & Kitchen');
+  const { slug } = c.addStore(db, 'Aldi');
+  for (const z of ['Fruit and veg', 'Household']) c.addZone(db, slug, z);
+  assert.equal(at(slug, 'Honeycrisp'), 'Fruit and veg');
+  assert.equal(at(slug, 'Febreze'), 'Household');
+});
+test('a quick list takes things along and gives back what it did not get', () => {
+  const db = c.newDb();
+  c.addItem(db, 'wegmans', { name: 'Milk', qty: 2 }); c.addItem(db, 'wegmans', { name: 'Bread' }); c.addItem(db, 'costco', { name: 'Eggs' });
+  const before = JSON.stringify(c.items(db).filter((i) => i.on).map((i) => i.id).sort());
+  const q = c.addQuickList(db, 'Corner shop', ['wegmans'], 1e12);
+  assert.equal(q.moved, 2);
+  assert.ok(!c.stores(db).some((s) => s.tmp) && c.lists(db).some((s) => s.slug === q.slug));
+  assert.equal(c.grouped(db, 'wegmans').left, 0);
+  assert.deepEqual(c.grouped(db, q.slug).groups.map((g) => g.zone.name), ['Bakery & Breads', 'Milk & Eggs'], 'sorted like the first store');
+  c.bring(db, 'i:costco:egg', q.slug); c.addItem(db, q.slug, { name: 'Gum' });
+  c.setDone(db, `i:${q.slug}:milk`, true); c.setDone(db, `i:${q.slug}:egg`, true);
+  const e = c.endQuickList(db, q.slug);
+  assert.deepEqual([e.bought, e.back, e.to], [2, 2, ['wegmans']]);
+  const w = c.items(db, 'wegmans').filter((i) => i.on).map((i) => i.name).sort();
+  assert.deepEqual(w, ['Bread', 'Gum']);
+  assert.equal(c.lastBought({ ...db.recs['i:wegmans:milk'].f }), c.localDay(Date.now()));
+  assert.equal(c.lastBought({ ...db.recs['i:costco:egg'].f }), c.localDay(Date.now()));
+  assert.ok(!c.lists(db).some((s) => s.tmp) && !c.items(db, q.slug).length);
+  c.commit(db, e.undo); c.commit(db, q.undo);
+  assert.deepEqual(c.staleQuickLists(db), []);
+  const f = c.addQuickList(db, '', [], Date.now() - 3 * 86400000);
+  assert.deepEqual(c.staleQuickLists(db).map((s) => s.slug), [f.slug]);
+  assert.ok(before);
+});
+test('clearing on a quick list still counts as buying it, and re-adding a crossed-out item does too', () => {
+  const db = c.newDb();
+  c.addItem(db, 'wegmans', { name: 'Milk' });
+  const q = c.addQuickList(db, 'Stop', ['wegmans']);
+  c.setDone(db, `i:${q.slug}:milk`, true);
+  c.clearChecked(db, q.slug);
+  assert.equal(c.buys(db.recs['i:wegmans:milk'].f).length, 1);
+  c.addItem(db, 'wegmans', { name: 'Bread' }); c.setDone(db, 'i:wegmans:bread', true);
+  c.addItem(db, 'wegmans', { name: 'Bread' });
+  assert.deepEqual([db.recs['i:wegmans:bread'].f.done, c.buys(db.recs['i:wegmans:bread'].f).length], [null, 1]);
+  c.setDone(db, 'i:wegmans:bread', true);
+  c.addItem(db, 'wegmans', { name: 'Salsa' }); c.setDone(db, 'i:wegmans:salsa', true);
+  assert.equal(c.clearChecked(db, 'wegmans', ['i:wegmans:salsa']).count, 1);
+  assert.ok(db.recs['i:wegmans:bread'].f.on, 'only the one asked for');
 });

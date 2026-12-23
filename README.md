@@ -62,15 +62,17 @@ After that it starts by itself with Windows. You can delete the folder you downl
 
 ## Good to know
 
-- **+** adds to the store you're looking at. Type several items at once: `milk x2, 5 lb potatoes, taco shells (hard)`.
+- **Tap the empty line at the end of a list** and type. It finds what you already have, fixes typos, and works out where new things belong. Type several at once: `milk x2, 5 lb potatoes, taco shells (hard)`.
+- **Checked items stay**, crossed out at the bottom, until you tap **×** or **Clear**. Anything unchecked stays put.
+- **New quick list** (on Home) is for one stop, like the local store for what you missed. It can take along what's left on another list. When you finish it, it goes away and anything you didn't get goes back.
 - **Swipe a row left** to move it to the other store or take it off. Tap its name to edit it.
-- **Start shopping** shows your route along the top. Tap a zone to jump to it. Checked items stay put for a moment so the list never shifts under your thumb.
+- **Shop** makes the rows bigger, keeps the screen on and shows your route along the top. Tap a zone to jump to it.
 - **Menu → Sounds** adds a soft tick when you check something off. It's off to start with.
 - **Menu → Paste a list** takes a list straight from Notes. A store name on its own line switches lists.
-- **Menu → All items** is everything the app knows. Add something new there without putting it on the list, or open an item and move it to another store for good.
+- **Items** is everything the app knows. Add something new there without putting it on the list, or open an item and move it to another store for good.
 - Items find their zone by keyword. Correct one once and it's remembered. To teach a whole zone, use **Menu → Stores and zones** and tap it.
 - Anything bought three times joins the usuals by itself. Turn that off per item with **One of our usuals**.
-- **Finish trip** (or **Clear checked**) is what records a purchase date, so tap it at the end of a trip.
+- **Finish trip** (or **Clear**) is what records a purchase date, so tap it at the end of a trip.
 
 ## For developers
 
@@ -80,7 +82,8 @@ After that it starts by itself with Windows. You can delete the folder you downl
 | `public/seed.js` | Starting stores, zones, keywords and usuals. |
 | `public/sync.js` | Firestore sync. |
 | `public/app.js` | Screens and taps. |
-| `public/motion.js` | Springs, transitions, haptics and sounds. |
+| `public/motion.js` | How things move, and sounds. |
+| `public/words.js`, `public/lexicon.js` | Comparing names, typos, and which kind of thing goes in which zone. |
 | `public/look.js`, `public/icons.js` | Each zone's colour and icon. |
 | `firestore.rules` | Database access rules. |
 | `bridge/` | The Alexa bridge that runs on a home PC. |
@@ -95,4 +98,4 @@ npm run test:bridge  # the Alexa bridge against a stand-in for Amazon (needs the
 
 `public/vendor/firestore.js` is the Firebase JS SDK 13.5.1 (Apache 2.0), bundled with esbuild from the exports `sync.js` uses. To host somewhere other than Firebase Hosting, paste your web config into `public/config.js`.
 
-Icons are from [Phosphor](https://phosphoricons.com) 2.1.1 (MIT).
+Icons are from [Lucide](https://lucide.dev) (ISC). The typeface is [Host Grotesk](https://github.com/Element-Type/HostGrotesk) (SIL Open Font License).

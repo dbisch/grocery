@@ -103,12 +103,12 @@ await step('in the background: an item said out loud reaches the right store', a
 });
 await step('saying it again does not double it, and a phone edit at the same time survives', async () => {
   await tab('Wegmans');
-  await page.locator('main .zone .row', { hasText: 'Bananas' }).locator('.body').click();
+  await page.locator('main .row', { hasText: 'Bananas' }).locator('.body').click();
   await page.fill('#edit [name=trip]', 'green ones');
   await page.click('#panel [data-ok]');
   amazon.say('bananas'); amazon.say('salsa');
   await shows('Salsa');
-  const row = page.locator('main .zone .row', { hasText: 'Bananas' });
+  const row = page.locator('main .row', { hasText: 'Bananas' });
   assert.equal(await row.locator('.qty').count(), 0);
   assert.equal(await row.locator('small').textContent(), 'green ones');
 });

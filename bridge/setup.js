@@ -17,7 +17,7 @@ const load = (file) => import(pathToFileURL(join(home, 'bridge', file)).href);
 export async function install(say = console.log) {
   say('Installing. This takes a minute the first time...');
   mkdirSync(home, { recursive: true });
-  for (const f of ['public/core.js', 'public/seed.js', 'bridge/package.json', 'bridge/package-lock.json', ...['lists', 'cloud', 'alexa', 'files', 'sync', 'run'].map((n) => `bridge/${n}.js`)]) cpSync(join(here, f), join(home, f));
+  for (const f of ['public/core.js', 'public/seed.js', 'public/words.js', 'public/lexicon.js', 'bridge/package.json', 'bridge/package-lock.json', ...['lists', 'cloud', 'alexa', 'files', 'sync', 'run'].map((n) => `bridge/${n}.js`)]) cpSync(join(here, f), join(home, f));
   writeFileSync(join(home, 'package.json'), '{ "private": true, "type": "module" }\n');
   // Not given the keyboard: on Windows, a program that shares it with one waiting for an answer can freeze.
   const code = await new Promise((r) => { spawn('npm ci --ignore-scripts --no-audit --no-fund --loglevel=error', { cwd: join(home, 'bridge'), shell: true, stdio: ['ignore', 'inherit', 'inherit'] }).on('exit', r).on('error', r); });

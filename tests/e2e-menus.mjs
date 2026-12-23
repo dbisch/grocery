@@ -1,7 +1,7 @@
 // Browser test of the menus, moving lists between phones, and working offline. Run: npm run test:ui (needs Playwright)
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { open, phone, step, finish, listed, until, settled, shut } from './helpers.mjs';
+import { open, phone, step, finish, listed, until, shut } from './helpers.mjs';
 
 const { server, browser, ctx, page, errors, tab, add, menu, toast, closed, texts, middle, swipe } = await open(5183);
 await tab('Costco'); await add('kayak, milk, avocados');
@@ -9,7 +9,7 @@ await tab('Wegmans'); await add('Zorbnax, eggs, bread');
 
 await step('zones: arrows, dragging and plain language', async () => {
   await menu('stores'); await page.waitForTimeout(450);
-  const order = () => texts('.zones .nm');
+  const order = () => texts('.zones .go');
   await page.locator('.mv[aria-label="Move Deli up"]').click();
   assert.deepEqual((await order()).slice(0, 2), ['Deli', 'Bakery & Breads']);
   await page.waitForTimeout(450);
@@ -21,7 +21,7 @@ await step('zones: arrows, dragging and plain language', async () => {
   assert.deepEqual([o[0], o[1], o[2], o[4], o.length], ['Produce', 'Deli', 'Pet food', 'Frozen', 17]);
   await page.click('#toast button');
   assert.equal((await order())[0], 'Bakery & Breads');
-  await page.locator('.zones .nm', { hasText: 'Frozen' }).click();
+  await page.locator('.zones .go', { hasText: 'Frozen' }).click();
   await page.fill('#zone [name=name]', 'Freezers');
   await page.click('#panel [data-act=back]:not([data-ok])');
   assert.ok((await order()).includes('Freezers'));
@@ -34,7 +34,7 @@ await step('stores: add, colour, and delete with undo', async () => {
   await page.click('.swatches [data-color=purple]');
   await shut(page);
   await tab('Aldi');
-  assert.equal(await page.evaluate(() => document.body.dataset.c), 'purple');
+  assert.equal(await page.locator('main .card').getAttribute('data-c'), 'purple');
   await menu('stores');
   await page.click('[data-act=delstore]');
   assert.ok(!(await texts('#tabs button')).join().includes('Aldi'));
@@ -44,69 +44,68 @@ await step('stores: add, colour, and delete with undo', async () => {
   await page.click('[data-act=delstore]');
   await shut(page);
 });
-await step('all items: search, edit from there, and come back', async () => {
-  await menu('catalog');
+const cell = (n) => page.locator('main [data-act=edit]', { hasText: n });
+await step('all items: search, and edit from there', async () => {
+  await tab('Items');
   await page.fill('#catq', 'zorb');
-  await page.locator('#panel [data-act=edit]').click();
+  await cell('Zorbnax').click();
   await page.fill('#edit [name=note]', 'aisle 9');
-  await page.click('#panel [data-act=back]:not([data-ok])');
-  assert.match(await page.locator('#panel [data-act=edit]', { hasText: 'Zorbnax' }).textContent(), /aisle 9/);
-  await shut(page);
+  await page.click('#panel [data-ok]'); await closed();
+  assert.match(await cell('Zorbnax').textContent(), /aisle 9/);
+  assert.equal(await page.inputValue('#catq'), 'zorb');
+  await page.fill('#catq', '');
 });
 await step('all items: add something new without putting it on the list', async () => {
   await tab('Wegmans');
   const before = await listed(page);
-  await menu('catalog');
-  await page.click('#panel [data-act=fresh]');
+  await tab('Items');
+  await page.click('main [data-act=fresh]');
   assert.equal(await page.evaluate(() => document.activeElement.name), 'name');
   await page.click('#panel [data-act=savefresh]'); // nothing typed: stays put
   await page.keyboard.type('coconut yogurt');
-  assert.match(await page.locator('#fresh .intro p').textContent(), /Goes in Refrigerated Dips/);
+  assert.match(await page.locator('#fresh .intro p').textContent(), /Belongs in Refrigerated Dips/);
   await page.fill('#fresh [name=note]', 'plain');
   await page.locator('#fresh .cell', { hasText: 'One of our usuals' }).click();
-  await page.selectOption('#fresh [name=zone]', { label: '2. Raw Meat' }).catch(() => page.selectOption('#fresh [name=zone]', { index: 2 }));
+  await page.selectOption('#fresh [name=zone]', { index: 3 });
   assert.equal(await page.inputValue('#fresh [name=note]'), 'plain');
-  await page.click('#panel [data-act=savefresh]');
+  await page.click('#panel [data-act=savefresh]'); await closed();
   assert.match(await toast(), /Added Coconut yogurt to your Wegmans items/);
-  const cell = page.locator('#panel [data-act=edit]', { hasText: 'Coconut yogurt' });
-  assert.match(await cell.textContent(), /usual · plain/);
+  assert.match(await cell('Coconut yogurt').textContent(), /usual · plain/);
   await page.fill('#catq', 'coconut yogurt');
-  assert.equal(await page.locator('#panel [data-act=fresh]').count(), 0, 'no offer to add what is there');
-  await shut(page);
+  assert.equal(await page.locator('main [data-act=fresh]').count(), 0, 'no offer to add what is there');
+  await tab('Wegmans');
   assert.deepEqual(await listed(page), before);
 });
 await step('all items: add from the search box, for the other store, straight onto its list', async () => {
-  await menu('catalog');
+  await tab('Items');
   await page.fill('#catq', 'pool noodles');
-  await page.locator('#panel [data-act=fresh]', { hasText: 'Add “pool noodles”' }).click();
+  await page.locator('main [data-act=fresh]', { hasText: 'Add “pool noodles”' }).click();
   await page.locator('#panel .seg button', { hasText: 'Costco' }).click();
   await page.locator('#fresh .cell', { hasText: 'Put it on the list now' }).click();
   assert.equal(await page.inputValue('#fresh [name=name]'), 'Pool noodles');
-  await page.click('#panel [data-act=savefresh]');
-  assert.equal(await page.locator('#panel [data-act=edit]', { hasText: 'Pool noodles' }).count(), 1);
-  await shut(page);
+  await page.click('#panel [data-act=savefresh]'); await closed();
+  assert.equal(await cell('Pool noodles').count(), 1);
+  assert.equal(await page.inputValue('#catq'), '');
   await tab('Costco');
   assert.ok((await listed(page)).includes('Pool noodles'));
 });
-await step('all items: move something to the other store for good, and undo', async () => {
-  await tab('Wegmans');
-  await menu('catalog');
-  const row = page.locator('#panel [data-act=edit]', { hasText: 'Coconut yogurt' });
-  await row.click();
-  await page.locator('#edit [data-act=move]', { hasText: 'Move to Costco' }).click();
-  await page.locator('#catq').waitFor();
-  assert.equal(await row.count(), 0);
-  await page.locator('#panel .seg button', { hasText: 'Costco' }).click();
-  assert.match(await row.textContent(), /usual · plain/);
-  await row.click();
-  await page.locator('#edit [data-act=move]', { hasText: 'Move to Wegmans' }).waitFor();
-  await page.click('#panel [data-act=back]:not([data-ok])'); await page.locator('#catq').waitFor();
-  assert.equal(await row.count(), 1);
+await step('all items: move something to the other store for good, either way, and undo', async () => {
+  await tab('Items');
+  for (const [from, to] of [['Costco', 'Wegmans'], ['Wegmans', 'Costco']]) { // on the list or not
+    await page.locator('main .seg button', { hasText: from }).click();
+    await page.locator('main [data-act=edit]').first().click();
+    await page.locator('#edit [data-act=move]', { hasText: `Move to ${to}` }).waitFor();
+    await page.click('#panel [data-act=cancel]'); await closed();
+  }
+  await cell('Coconut yogurt').click();
+  await page.locator('#edit [data-act=move]', { hasText: 'Move to Costco' }).click(); await closed();
+  assert.equal(await cell('Coconut yogurt').count(), 0);
+  await page.locator('main .seg button', { hasText: 'Costco' }).click();
+  assert.match(await cell('Coconut yogurt').textContent(), /usual · plain/);
   await page.click('#toast button');
-  assert.equal(await row.count(), 0);
-  await page.locator('#panel .seg button', { hasText: 'Wegmans' }).click();
-  assert.equal(await row.count(), 1);
-  await shut(page);
+  assert.equal(await cell('Coconut yogurt').count(), 0);
+  await page.locator('main .seg button', { hasText: 'Wegmans' }).click();
+  assert.equal(await cell('Coconut yogurt').count(), 1);
 });
 await step('pasting a Notes list fills both stores', async () => {
   await menu('paste');
@@ -134,7 +133,7 @@ await step('list link merges into a second phone', async () => {
   await p2.goto(link);
   await p2.click('[data-act=domerge]');
   await p2.waitForFunction(() => !document.querySelector('dialog').open);
-  await tab('All');
+  await tab('Home');
   assert.deepEqual(await listed(p2), await listed(page));
   assert.ok(!p2.url().includes('#list'));
   await c2.close();
@@ -168,16 +167,16 @@ await step('with Reduce Motion on, everything still works', async () => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
   const n = (await listed(page)).length;
-  await page.locator('main .row .tick').first().click(); await settled(page);
+  await page.locator('main .row .tick').first().click();
   assert.equal((await listed(page)).length, n - 1);
-  await page.click('#toast button');
-  await menu('catalog'); await shut(page);
+  await page.locator('main .row.off .tick').first().click();
+  await menu('stores'); await shut(page);
   assert.equal((await listed(page)).length, n);
   await page.emulateMedia({ reducedMotion: null });
 });
 await step('reopens and checks off with no network at all', async () => {
   await page.evaluate(() => navigator.serviceWorker.ready);
-  await until(() => page.evaluate(async () => { for (const k of await caches.keys()) if ((await (await caches.open(k)).keys()).length >= 15) return true; return false; }), 'offline cache');
+  await until(() => page.evaluate(async () => { for (const k of await caches.keys()) if ((await (await caches.open(k)).keys()).length >= 19) return true; return false; }), 'offline cache');
   await page.reload();
   server.stop();
   await ctx.setOffline(true);

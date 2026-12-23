@@ -31,21 +31,23 @@ export async function until(fn, what, ms = 10000) {
   const end = Date.now() + ms;
   for (;;) { if (await fn()) return; if (Date.now() > end) throw new Error(`timed out: ${what}`); await new Promise((r) => { setTimeout(r, 60); }); }
 }
-// Names still to buy on the visible list, in order. Rows on their way out don't count.
-export const listed = (page) => page.$$eval('main .row:not(.off)', (els) => els.filter((e) => !e.closest('[data-leaving]')).map((e) => e.querySelector('.txt span').textContent));
-export const settled = (page) => page.waitForFunction(() => !document.querySelector('[data-leaving], main .zone .off'));
+// Names still to buy on the visible page, in order.
+export const listed = (page) => page.$$eval('main .row:not(.off) .nm', (els) => els.map((e) => e.textContent));
+export const crossed = (page) => page.$$eval('main .row.off .nm', (els) => els.map((e) => e.textContent));
+// Through the empty line at the end of the list, then tap elsewhere to put it away.
 export const add = async (page, text) => {
-  await page.click('#plus');
-  await page.fill('#q', text);
-  await page.press('#q', 'Enter');
-  await shut(page);
+  await page.locator('main .slot').first().click();
+  await page.fill('#qq', text);
+  await page.press('#qq', 'Enter');
+  await away(page);
 };
+export const away = async (page) => { await page.locator('main h1').click(); await page.waitForFunction(() => !document.querySelector('.slot.open')); };
 export const shut = async (page) => {
   await page.locator('#panel [data-act=close]').click();
   await page.waitForFunction(() => !document.querySelector('dialog').open);
 };
 export const menu = async (page, act) => { await page.click('#more'); await page.click(`#panel [data-act=${act}]`); };
-export const brick = (page, name) => page.locator('.brick').filter({ has: page.locator('.nm', { hasText: new RegExp(`^${name}`) }) });
+export const brick = (page, name) => page.locator('.brick').filter({ has: page.locator('.nm2', { hasText: new RegExp(`^${name}`) }) });
 
 // One phone with everything the browser tests need, and real touches so that the browser's own
 // scrolling gets its say in what a swipe is.
@@ -66,7 +68,7 @@ export async function open(port) {
     add: (t) => add(page, t),
     menu: (a) => menu(page, a),
     toast: () => page.locator('#toast span').textContent(),
-    row: (n) => page.locator('main .zone:not([data-leaving]) .row:not([data-leaving])', { hasText: n }),
+    row: (n) => page.locator('main .row').filter({ has: page.locator('.nm', { hasText: new RegExp(`^${n}$`) }) }),
     closed: () => page.waitForFunction(() => !document.querySelector('dialog').open),
     texts: (sel) => page.$$eval(sel, (e) => e.filter((x) => !x.closest('[data-leaving]')).map((x) => x.textContent.trim())),
     middle: async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; },

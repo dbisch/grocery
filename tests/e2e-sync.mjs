@@ -1,7 +1,7 @@
 // Two phones against the Firestore emulator, with the real firestore.rules.
 // Run: npm run test:sync (needs Playwright, Java and firebase-tools)
 import assert from 'node:assert/strict';
-import { chromium, phone, serve, step, finish, listed, until, emulatorUp, stopOnFailure, settled, shut, menu, brick, add } from './helpers.mjs';
+import { chromium, phone, serve, step, finish, listed, until, emulatorUp, stopOnFailure, shut, menu, brick, add } from './helpers.mjs';
 
 await emulatorUp();
 const server = await serve(5182);
@@ -16,7 +16,7 @@ async function newPhone() {
   await page.goto(server.url);
   return { ctx, page, tab: (n) => page.locator('#tabs button', { hasText: n }).click(), add: (t) => add(page, t) };
 }
-const live = (p) => until(() => p.page.evaluate(() => document.querySelector('#dot').className === 'live'), 'live');
+const live = (p) => until(() => p.page.evaluate(() => document.querySelector('#dot').classList.contains('live')), 'live');
 const has = (p, ...names) => until(async () => { const l = await listed(p.page); return names.every((n) => l.includes(n)); }, `list has ${names}`);
 const lacks = (p, n) => until(async () => !(await listed(p.page)).includes(n), `list lacks ${n}`);
 const openSync = (p) => menu(p.page, 'sync');
@@ -70,15 +70,14 @@ await step('dead zone: check-offs and a home edit to the same item both survive'
   assert.ok((await listed(b.page)).includes('Bread'));
   await a.ctx.setOffline(false);
   await has(a, 'Salsa'); await lacks(b, 'Bread'); await lacks(b, 'Milk');
-  for (const p of [a, b]) await until(() => p.page.evaluate(() => [...document.querySelectorAll('.done .row')].some((r) => /Milk/.test(r.textContent) && r.querySelector('.qty')?.textContent === '2')), 'milk checked and x2');
+  for (const p of [a, b]) await until(() => p.page.evaluate(() => [...document.querySelectorAll('.row.off')].some((r) => /Milk/.test(r.textContent) && r.querySelector('.qty')?.textContent === '×2')), 'milk checked and x2');
 });
 await step('stale offline edit cannot overwrite a newer one, even if the app was closed', async () => {
   await a.ctx.setOffline(true);
   await a.page.locator('.row', { hasText: 'Salsa' }).locator('.tick').click(); // older: checked
   await b.page.waitForTimeout(50);
   await b.page.locator('.row', { hasText: 'Salsa' }).locator('.tick').click();
-  await settled(b.page); await b.page.click('.done [data-act=fold]');
-  await b.page.locator('.done .row', { hasText: 'Salsa' }).locator('.tick').click(); // newer: unchecked
+  await b.page.locator('.row.off', { hasText: 'Salsa' }).locator('.tick').click(); // newer: unchecked
   await live(b);
   await a.ctx.setOffline(false);
   await a.page.reload();
@@ -89,9 +88,24 @@ await step('both clear the same trip: it counts as one purchase', async () => {
   for (const p of [a, b]) await p.page.evaluate(() => document.querySelector('[data-act=clear]').click());
   for (const p of [a, b]) await p.ctx.setOffline(false);
   await live(a); await live(b);
-  await a.page.click('.cta [data-act=restock]');
+  await a.page.click('.tiles [data-act=restock]');
   assert.match(await brick(a.page, 'Bread').textContent(), /Bought today, 1×/);
   await shut(a.page);
+});
+await step('a quick list is shared too, and goes away on both phones', async () => {
+  await a.page.click('#more'); await a.page.click('#panel [data-act=newlist]');
+  await a.page.fill('#newlist [name=name]', 'Corner shop');
+  await a.page.locator('#newlist .cell').first().click();
+  await a.page.click('#newlist .btn'); await a.page.waitForFunction(() => !document.querySelector('dialog').open);
+  await until(() => b.page.locator('#tabs button', { hasText: 'Corner shop' }).count(), 'tab on the other phone');
+  assert.deepEqual(await listed(b.page), [], 'its things left Wegmans on both');
+  await b.tab('Corner shop'); await has(b, 'Salsa', 'Kiwi');
+  await b.page.locator('.row', { hasText: 'Kiwi' }).locator('.tick').click();
+  await until(() => a.page.evaluate(() => /Kiwi/.test(document.querySelector('.row.off')?.textContent)), 'check-off seen by the first phone');
+  await a.page.click('.tiles [data-act=endquick]'); await a.page.locator('#pop button').first().click();
+  await until(async () => !(await b.page.locator('#tabs button', { hasText: 'Corner shop' }).count()), 'gone from the other phone');
+  await b.tab('Wegmans'); await has(b, 'Salsa'); await lacks(b, 'Kiwi');
+  await live(a); await live(b);
 });
 await step('both phones end up byte-for-byte identical', async () => {
   const recs = (p) => p.page.evaluate(() => { const r = JSON.parse(localStorage['grocery.db.v1']).recs; const sort = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, sort(o[k])])) : o); return JSON.stringify(sort(r)); });
