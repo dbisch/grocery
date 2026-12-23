@@ -34,14 +34,14 @@ export async function until(fn, what, ms = 10000) {
 // Names still to buy on the visible page, in order.
 export const listed = (page) => page.$$eval('main .row:not(.off) .nm', (els) => els.map((e) => e.textContent));
 export const crossed = (page) => page.$$eval('main .row.off .nm', (els) => els.map((e) => e.textContent));
-// Through the empty line at the end of the list, then tap elsewhere to put it away.
+// With the add button, then tap elsewhere to put it away.
 export const add = async (page, text) => {
-  await page.locator('main .slot').first().click();
+  await page.click('.slot .new');
   await page.fill('#qq', text);
   await page.press('#qq', 'Enter');
   await away(page);
 };
-export const away = async (page) => { await page.locator('main h1').click(); await page.waitForFunction(() => !document.querySelector('.slot.open')); };
+export const away = async (page) => { await page.locator('#top h1').click(); await page.waitForFunction(() => !document.querySelector('.slot.open')); };
 export const shut = async (page) => {
   await page.locator('#panel [data-act=close]').click();
   await page.waitForFunction(() => !document.querySelector('dialog').open);

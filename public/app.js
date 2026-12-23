@@ -3,7 +3,7 @@ import { firebase as fixedConfig } from './config.js';
 import sprite from './icons.js';
 import version from './version.js';
 import { lookOf, short } from './look.js';
-import { S, STRIPES, play, morph, glide, flip, roll, placeThumbs, sparks, sound, calm } from './motion.js';
+import { S, play, morph, glide, flip, roll, placeThumbs, sparks, sound, calm } from './motion.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -21,7 +21,7 @@ const store = (k, v) => {
 const lastVersion = load(KEY.seen) || (load(KEY.db) ? 'before versions' : null); // what this phone ran last time
 const db = core.newDb();
 core.mergeInto(db, core.cleanRecs(load(KEY.db)?.recs));
-const ui = { tab: 'home', target: null, shop: false, wake: true, sound: false, tripAt: 0, theme: null, ...load(KEY.ui) };
+const ui = { tab: null, last: null, sound: false, theme: null, ...load(KEY.ui) }; // `last` = the list to come back to from All items
 sound.on = ui.sound;
 let room = load(KEY.room);
 
@@ -44,88 +44,46 @@ const icon = (n) => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const tile = (name, cls = '') => `<i class="tile ${cls}">${icon(name)}</i>`;
 const GRIP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9.5h14M5 14.5h14"/></svg>';
 const RING = '<svg class="ring" viewBox="0 0 28 28" aria-hidden="true"><circle class="o" cx="14" cy="14" r="12.8"/><circle class="f" cx="14" cy="14" r="13.8"/><path class="c" d="M9.2 14.4l3.3 3.2 6.4-6.8"/></svg>';
-const BARS = (cls, w = 27) => `<svg class="${cls}" viewBox="0 0 ${w} 22" aria-hidden="true">${STRIPES.map((c, i) => `<path d="M${3 + i * 7.4} 19 L${9.2 + i * 7.4} 3" stroke="${['var(--blue)', 'var(--orange)', 'var(--green)'][i]}"/>`).join('')}</svg>`;
 const allStores = () => core.stores(db);
 const allLists = () => core.lists(db); // quick lists too
 const storeBy = (slug) => allStores().find((s) => s.slug === slug);
 const listBy = (slug) => allLists().find((s) => s.slug === slug);
-const target = () => listBy(ui.tab)?.slug || storeBy(ui.target)?.slug || allStores()[0]?.slug;
+const here = () => listBy(ui.tab)?.slug || listBy(ui.last)?.slug || allStores()[0]?.slug; // the list you're on
+const hereStore = () => (storeBy(here()) || allStores()[0]).slug;
 const zoneFor = (zs, it) => zs.find((z) => z.id === core.zoneOf(zs, it));
-const listIcon = (s) => (s.tmp ? 'zap' : { wegmans: 'shopping-basket', costco: 'package' }[s.slug] || 'store');
-const isDark = () => (ui.theme ? ui.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
+const listIcon = (s) => (s.tmp ? 'zap' : 'store');
 const seg = (slug, act, label = 'Store', of = allStores()) => `<div class="seg" role="group" aria-label="${label}"><i class="thumb" data-keep></i>${of.map((s) => `<button type="button" data-act="${act}" data-store="${s.slug}" aria-pressed="${s.slug === slug}">${esc(s.name)}</button>`).join('')}</div>`;
 
-/* ---------- main screen ---------- */
+/* ---------- main screen: one list at a time ---------- */
 
 const main = $('#main');
-let wasDone = false;
 
-// `flat` = no zone headings, so each row carries a small label instead.
+// Tap anywhere on a row to check it off. The button at the end opens its details, or clears it once it's checked.
 function rowHtml(it, zone, flat) {
   const note = [it.note, it.trip].filter(Boolean).map(esc).join(' · ');
   const id = esc(it.id);
-  const sw = `<input class="sw0" type="checkbox" data-on="tick" data-id="${id}" aria-label="Check off ${esc(it.name)}" ${it.done ? 'checked' : ''}>${RING}`;
-  const body = `<span class="txt"><span class="nm">${esc(it.name)}</span>${note ? `<small>${note}</small>` : ''}</span>${it.qty > 1 ? `<b class="qty" aria-label="Quantity ${it.qty}">×${it.qty}</b>` : ''}${flat && !it.done ? (zone ? `<span class="tag">${esc(short(zone.name))}</span>` : '<span class="tag ask">Pick a zone</span>') : ''}`;
-  return `<li class="row${it.done ? ' off' : ''}" data-k="${id}" data-id="${id}" data-z="${esc(zone?.id || 'lost')}" style="--z:${lookOf(zone?.name).color}"><div class="face"><i class="wash"></i>${ui.shop
-    ? `<label class="tick">${sw}<span class="body">${body}</span></label>`
-    : `<label class="tick">${sw}</label><button class="body" data-act="edit" data-id="${id}">${body}</button>`}${it.done ? `<button class="gone" data-act="drop" data-id="${id}" aria-label="Clear ${esc(it.name)}">${icon('x')}</button>` : ''}</div></li>`;
+  const name = esc(it.name);
+  const end = it.done ? `<button class="end" data-act="drop" data-id="${id}" aria-label="Clear ${name}">${icon('x')}</button>`
+    : zone ? `<button class="end" data-act="edit" data-id="${id}" aria-label="Details for ${name}">${icon('ellipsis')}</button>`
+      : `<button class="end ask" data-act="edit" data-id="${id}" aria-label="Pick a zone for ${name}">Pick a zone</button>`;
+  return `<li class="row${it.done ? ' off' : ''}" data-k="${id}" data-id="${id}" style="--z:${lookOf(zone?.name).color}"><div class="face"><i class="wash"></i><label class="tick"><input class="sw0" type="checkbox" data-on="tick" data-id="${id}" aria-label="${name}" ${it.done ? 'checked' : ''}>${RING}<span class="txt"><span class="nm">${name}</span>${note ? `<small>${note}</small>` : ''}</span>${it.qty > 1 ? `<b class="qty" aria-label="Quantity ${it.qty}">×${it.qty}</b>` : ''}${flat && zone && !it.done ? `<span class="tag">${esc(short(zone.name))}</span>` : ''}</label>${end}</div></li>`;
 }
-// One card per list: what's left in walking order, the empty line, then what's been checked off.
-function cardHtml(s, g, home) {
+// What's left in walking order, the add button, then what's been checked off.
+function listHtml(s, g) {
   const zs = core.zones(db, s.slug);
-  const flat = home || !!s.tmp;
+  const flat = !!s.tmp; // a quick list has no walk of its own, so rows say what they are instead
   const n = g.left + g.checked;
-  return `<section class="card" data-k="card-${s.slug}" data-c="${esc(s.color)}"><i class="plate"></i>
-    ${home ? `<h2><button class="title" data-act="tab" data-tab="${s.slug}"><span>${esc(s.name)}</span><span class="meta">${g.left ? `${g.left} left` : n ? 'All done' : 'Nothing yet'}</span>${icon('chevron-right')}</button></h2>` : ''}
-    <ul class="rows">${g.groups.map((z) => `${flat ? '' : `<li class="zone" data-k="${esc(`${s.slug}/${z.zone?.id || 'lost'}`)}" data-z="${esc(z.zone?.id || 'lost')}" style="--z:${lookOf(z.zone?.name).color}">${z.zone ? esc(z.zone.name) : 'Where do these go?'}</li>`}${z.items.map((it) => rowHtml(it, z.zone, flat)).join('')}`).join('')}
-    ${slotHtml(s.slug)}
+  return `<div class="under" data-k="under-${s.slug}"><span>${g.left ? `<span data-roll>${g.left}</span> to get` : n ? 'All done' : 'Nothing to get'}</span>${s.tmp
+    ? `<button class="pill push${g.left || !n ? '' : ' go'}" data-act="endquick" data-store="${s.slug}">${icon('flag')}Finish list</button>` : `<button class="pill push" data-act="restock">${icon('star')}Usuals</button>`}</div>
+    <section class="card" data-k="card-${s.slug}"><i class="plate"></i><ul class="rows">
+    ${g.groups.map((z) => `${flat ? '' : `<li class="zone" data-k="${esc(`${s.slug}/${z.zone?.id || 'lost'}`)}" style="--z:${lookOf(z.zone?.name).color}">${icon(lookOf(z.zone?.name).icon)}${z.zone ? esc(z.zone.name) : 'Where do these go?'}</li>`}${z.items.map((it) => rowHtml(it, z.zone, flat)).join('')}`).join('')}
+    ${slotHtml(s.slug)}<li class="mark" aria-hidden="true"></li>
     ${g.done.length ? `<li class="cap" data-k="cap-${s.slug}"><span><span data-roll>${g.done.length}</span> checked off</span><button class="pill push" data-act="clear" data-store="${s.slug}">Clear</button></li>${g.done.map((it) => rowHtml(it, zoneFor(zs, it), flat)).join('')}` : ''}</ul></section>`;
 }
-// The quiet half of the headline. It only breaks between sentences.
-const then = (text, attrs) => {
-  const parts = text.split(/(?<=\.) /).map(esc);
-  if (attrs) parts.push(`${parts.pop()}${icon('chevron-right')}`);
-  const inner = parts.map((t) => `<span>${t}</span>`).join(' ');
-  return attrs ? `<button class="then" ${attrs}>${inner}</button>` : `<span class="then">${inner}</span>`;
-};
-// The middle tile: how far along, with a shortcut to the empty line.
-const meter = (done, n, attrs, plus) => `<div data-c="blue"><span class="two">${tile('list-checks')}<button class="plus push" ${attrs} aria-label="${plus}">${icon('plus')}</button></span><span class="what">${n ? `<span data-roll>${done}</span> / ${n} done` : 'No items'}</span><i class="meter" style="transform:scaleX(${n ? done / n : 0})"></i></div>`;
 
-function storeHtml(s, g) {
-  const n = g.left + g.checked;
-  const next = g.route.find((r) => r.left)?.zone;
-  let h = `<header class="hero" data-k="hero"><h1>${esc(s.name)}</h1>${ui.shop ? then(g.left ? `${g.checked} of ${n} in the cart` : 'Everything is in the cart')
-    : g.left ? then(`${g.left} to get.${next ? ` ${short(next.name)} first` : ''}`, 'data-act="shop"') : then(n ? 'Everything is checked off.' : 'Nothing to get yet.')}</header>`;
-  if (!ui.shop) {
-    h += `<div class="tiles" data-k="tiles">${n ? `<button class="dark push" data-act="shop">${tile('shopping-cart')}<span class="what">Shop</span></button>` : `<button class="dark push" data-act="slot" data-store="${s.slug}">${tile('plus')}<span class="what">Add item</span></button>`}
-      ${meter(g.checked, n, `data-act="slot" data-store="${s.slug}"`, 'Add an item')}
-      ${s.tmp ? `<button class="push" data-act="endquick" data-store="${s.slug}">${tile('flag')}<span class="what">Finish list</span></button>` : `<button class="push" data-act="restock">${tile('star')}<span class="what">Usuals</span></button>`}</div>`;
-  }
-  if (ui.shop && !g.left && n) {
-    const min = Math.round((Date.now() - ui.tripAt) / 60000);
-    h += `<section class="card blank" data-k="fin"><i class="plate"></i>${BARS('bars')}<h3>That's everything</h3><p>${plural(n, 'item')}${min > 0 && min < 300 ? ` in ${plural(min, 'minute')}` : ''}. ${s.tmp ? 'Finishing puts this list away.' : 'Finishing saves today as the day you bought them.'}</p><button class="btn main push" data-act="finish">Finish trip</button></section>`;
-  }
-  return h + cardHtml(s, g);
-}
-
-function homeHtml(lists) {
-  const all = [...lists.values()];
-  const left = all.reduce((n, l) => n + l.g.left, 0);
-  const done = all.reduce((n, l) => n + l.g.checked, 0);
-  const busy = busiest(lists);
-  const hour = new Date().getHours();
-  return `<header class="hero" data-k="hero"><h1>Good ${hour < 4 || hour >= 17 ? 'evening' : hour < 12 ? 'morning' : 'afternoon'}</h1>${left ? then(`${plural(left, 'thing')} to get. ${busy.s.name} first`, `data-act="tab" data-tab="${busy.s.slug}"`) : then(done ? 'Everything is checked off.' : 'You’re all stocked up.')}</header>
-    <div class="tiles" data-k="tiles"><button class="dark push" id="plus" data-act="add">${tile('plus')}<span class="what">Add item</span></button>
-      ${meter(done, left + done, `data-act="slot" data-store="${busy.s.slug}"`, `Add to ${esc(busy.s.name)}`)}
-      <button class="push" data-act="restock">${tile('star')}<span class="what">Usuals</span></button></div>
-    ${all.map((l) => cardHtml(l.s, l.g, true)).join('')}
-    <button class="make push" data-k="make" data-act="newlist">${tile('zap')}<span>New quick list<small>For one stop. It goes away when you finish.</small></span>${icon('plus')}</button>`;
-}
-const busiest = (lists) => [...lists.values()].reduce((a, b) => (b.g.left > a.g.left ? b : a));
-
-// Everything the app knows, on the list or not.
+// Everything the app knows, on a list or not.
 const find = { slug: null, q: '' };
-const findStore = () => storeBy(find.slug) || storeBy(ui.target) || allStores()[0];
+const findStore = () => storeBy(find.slug) || storeBy(hereStore());
 function itemsHtml() {
   const s = findStore();
   const zs = core.zones(db, s.slug);
@@ -133,57 +91,38 @@ function itemsHtml() {
   const mine = core.items(db, s.slug);
   const exact = typed && mine.some((it) => it.id === core.itemId(s.slug, typed));
   const list = typed ? core.search(db, s.slug, typed, 200) : mine.sort((a, b) => a.name.localeCompare(b.name));
-  return `<header class="hero"><h1>All items</h1>${then(`${mine.length} saved for ${s.name}.`)}</header><div class="items">${allStores().length > 1 ? seg(s.slug, 'look') : ''}
-    <div class="field search">${icon('search')}<input type="search" id="catq" value="${esc(find.q)}" placeholder="Search" aria-label="Search items"></div>
+  return `<div class="field search">${icon('search')}<input type="search" id="catq" value="${esc(find.q)}" placeholder="Search ${plural(mine.length, 'item')}" aria-label="Search items"></div>
     ${exact ? '' : `<div class="group search"><button class="cell act" data-act="fresh">${tile('plus')}<span class="grow">${typed ? `Add “${esc(typed)}”` : 'New item'}</span>${icon('chevron-right')}</button></div>`}
-    <div class="group">${list.map((it) => { const z = zoneFor(zs, it); return `<button class="cell" data-act="edit" data-id="${esc(it.id)}">${tile(lookOf(z?.name).icon)}<span class="grow">${esc(it.name)}<small>${esc([z ? short(z.name) : 'No zone yet', core.isUsual(it) && 'usual', it.note].filter(Boolean).join(' · '))}</small></span>${icon('chevron-right')}</button>`; }).join('') || '<p class="cell plain" style="color:var(--soft)">Nothing matches.</p>'}</div></div>`;
+    <div class="group">${list.map((it) => { const z = zoneFor(zs, it); return `<button class="cell" data-act="edit" data-id="${esc(it.id)}">${tile(lookOf(z?.name).icon)}<span class="grow">${esc(it.name)}<small>${esc([z ? short(z.name) : 'No zone yet', core.isUsual(it) && 'usual', it.note].filter(Boolean).join(' · '))}</small></span>${icon('chevron-right')}</button>`; }).join('') || '<p class="cell plain" style="color:var(--soft)">Nothing matches.</p>'}</div>`;
 }
 
 let first = true;
 function render({ swap = 0, ...fx } = {}) {
   const all = allLists();
-  if (ui.tab !== 'items' && !listBy(ui.tab)) ui.tab = 'home';
+  if (ui.tab !== 'items' && !listBy(ui.tab)) ui.tab = here();
   const cur = listBy(ui.tab);
-  if (!cur) ui.shop = false;
-  if (quick && !listBy(quick.slug)) quick = null;
-  const lists = new Map(all.map((s) => [s.slug, { s, g: core.grouped(db, s.slug) }]));
-  const g = cur && lists.get(cur.slug).g;
+  if (cur) ui.last = cur.slug;
+  if (quick && quick.slug !== ui.tab) quick = null;
   for (const s of [swiped, drag]) if (s) $('.acts', s.row)?.remove();
   swiped = null;
   drag = null;
 
-  document.body.classList.toggle('shop', ui.shop);
-  morph($('#top'), ui.shop ? routeHtml(g) : `<div class="bar">${BARS('logo')}<span class="date">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</span><i class="dot ${DOT[status.state] || ''}" id="dot" role="img" aria-label="${esc(STATUS[status.state])}"></i><button class="round" data-act="theme" aria-label="${isDark() ? 'Light' : 'Dark'} mode">${icon(isDark() ? 'sun' : 'moon')}</button><button class="round" id="more" data-act="menu" aria-label="Menu">${icon('ellipsis')}</button></div>`, !first);
+  document.body.dataset.c = (cur || findStore()).color || ''; // the colour of the list you're on
+  document.body.classList.toggle('typing', !!quick);
+  const button = (s, act, on, n) => `<button data-act="${act}" data-store="${s.slug}" data-k="l-${s.slug}" ${on ? 'aria-current="page"' : ''}>${esc(s.name)}${n ? `<b data-roll>${n}</b>` : ''}</button>`;
+  morph($('#top'), (cur ? `<div class="bar"><h1>The Bisschops List <small>2.0</small></h1>` : `<div class="bar"><button class="round" data-act="leaveitems" aria-label="Back to the list">${icon('chevron-left')}</button><h1>All items</h1>`)
+    + `<i class="dot ${DOT[status.state] || ''}" id="dot" role="img" aria-label="${esc(STATUS[status.state])}"></i><button class="round" id="more" data-act="menu" aria-label="Menu">${icon('ellipsis')}</button></div>
+    <nav class="tabs" id="tabs" aria-label="${cur ? 'Lists' : 'Stores'}"><i class="thumb" data-keep></i>${cur ? all.map((s) => button(s, 'tab', s.slug === ui.tab, core.grouped(db, s.slug).left)).join('') : allStores().map((s) => button(s, 'look', s.slug === findStore().slug)).join('')}${cur ? `<button class="plus" data-act="newlist" aria-label="New quick list">${icon('plus')}${all.some((s) => s.tmp) ? '' : 'List'}</button>` : ''}</nav>`, !first);
 
-  const tab = (id, name, ic, n) => `<button data-act="tab" data-tab="${esc(id)}" data-k="t-${esc(id)}" ${ui.tab === id ? 'aria-current="page"' : ''}><i class="ic">${icon(ic)}</i><b data-roll>${n || ''}</b><span>${esc(name)}</span></button>`;
-  morph($('#tabs'), `<i class="thumb" data-keep></i>${tab('home', 'Home', 'house')}${all.map((s) => tab(s.slug, s.name, listIcon(s), lists.get(s.slug).g.left)).join('')}${tab('items', 'Items', 'layers')}`, !first);
-
-  const html = (noteText ? `<p class="note" id="note" data-k="note" role="status">${icon('cloud')}${esc(noteText)}</p>` : '') + (cur ? storeHtml(cur, g) : ui.tab === 'items' ? itemsHtml() : homeHtml(lists));
+  const html = (noteText ? `<p class="note" id="note" data-k="note" role="status">${icon('cloud')}${esc(noteText)}</p>` : '') + (cur ? listHtml(cur, core.grouped(db, cur.slug)) : itemsHtml());
   const put = () => { morph(main, html, !first); if (quick) keepSlotInView(); };
-  if (first || swap || ui.tab === 'items') put(); else glide(main, put, { enter: (e) => { if (e.matches('.row')) wash(e, 90); }, ...fx });
+  if (first || swap || !cur) put(); else glide(main, put, { enter: (e) => { if (e.matches('.row')) wash(e, 90); }, ...fx });
   if (swap && !calm.matches) play(main, [{ transform: `translateX(${swap * 28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], S.smooth);
-  if (ui.shop) tripHtml(g, cur);
   placeThumbs(document);
-  const at = ui.shop && $('.route [aria-current]');
-  if (at) $('.route').scrollTo({ left: at.offsetLeft - 16, behavior: calm.matches ? 'auto' : 'smooth' });
-
-  const done = ui.shop && !g.left && g.checked > 0;
-  if (done && !wasDone && !first) celebrate();
-  wasDone = done;
+  const at = $('#tabs [aria-current]');
+  if (at) $('#tabs').scrollTo({ left: at.offsetLeft - ($('#tabs').clientWidth - at.offsetWidth) / 2, behavior: first ? 'auto' : 'smooth' });
+  stick();
   first = false;
-}
-
-function routeHtml(g) {
-  const now = g.route.find((r) => r.left);
-  return `<div class="route" role="group" aria-label="Zones on this trip">${g.route.map((r) => `<button class="stopbtn push${r.left ? '' : ' fin'}" data-act="goto" data-zone="${esc(r.zone?.id || 'lost')}" ${r === now ? 'aria-current="step"' : ''} aria-label="${esc(r.zone?.name || 'No zone')}, ${r.left ? `${r.left} left` : 'done'}">${icon(r.left ? lookOf(r.zone?.name).icon : 'check')}${r === now ? `<span>${esc(r.zone ? short(r.zone.name) : 'No zone')}</span>` : ''}${r.left ? `<b data-roll>${r.left}</b>` : ''}</button>`).join('')}</div>`;
-}
-function tripHtml(g, s) {
-  const n = g.left + g.checked;
-  const now = g.route.find((r) => r.left);
-  const p = n ? (100 * g.checked) / n : 0;
-  morph($('#trip'), `<div class="dial" aria-hidden="true"><svg viewBox="0 0 50 50"><circle cx="25" cy="25" r="22"/><circle cx="25" cy="25" r="22" pathLength="100" stroke-dasharray="${p} 100" style="opacity:${p ? 1 : 0}"/></svg><b data-roll>${g.left}</b></div>
-    <div class="now" role="status" aria-label="${now ? `Next: ${esc(now.zone?.name || 'no zone yet')}. ${g.left} left in all` : 'All done'}"><small>${now ? 'Next' : esc(s.name)}</small><span>${now ? esc(now.zone ? short(now.zone.name) : 'No zone yet') : 'All done'}</span></div>
-    ${'wakeLock' in navigator ? `<button class="round" data-act="wake" aria-pressed="${ui.wake}" aria-label="Keep screen on">${icon('sun')}</button>` : ''}<button class="btn main push" data-act="finish">Done</button>`);
 }
 
 /* ---------- effects: how a change looks. None of them hold anything up ---------- */
@@ -192,6 +131,7 @@ function tripHtml(g, s) {
 function wash(row, delay = 0) {
   $('.wash', row)?.animate([{ opacity: 0, backgroundPosition: '-150% 0' }, { opacity: 0.26, offset: 0.35 }, { opacity: 0, backgroundPosition: '250% 0' }], { duration: 680, delay, easing: 'ease-out' });
 }
+const tints = (row) => { const c = getComputedStyle(row); return [c.getPropertyValue('--z'), c.getPropertyValue('--a')]; };
 const out = 'cubic-bezier(.3,.7,.2,1)';
 // The ring fills, the tick draws itself and the name is crossed out, or all of that in reverse.
 function mark(row, done) {
@@ -201,7 +141,8 @@ function mark(row, done) {
     c.animate([{ strokeDashoffset: 15 }, { strokeDashoffset: 0 }], { duration: 240, delay: 80, easing: out, fill: 'backwards' });
     nm.animate([{ backgroundSize: '0% 1.3px', color: 'var(--ink)' }, { backgroundSize: '100% 1.3px', color: 'var(--soft)' }], { duration: 340, easing: out });
     wash(row);
-    sparks($('.ring', row), [getComputedStyle(row).getPropertyValue('--z'), ...STRIPES]);
+    const last = !main.querySelector('.row:not(.off)');
+    sparks($('.ring', row), tints(row), last ? 22 : 7, last ? 70 : 20, last ? 12 : 9); // the last one gets a bigger send-off
   } else {
     o.animate([{ opacity: 0 }, { opacity: 1 }], 160);
     f.animate([{ transform: 'scale(1)' }, { transform: 'scale(0)' }], { duration: 180, easing: 'ease-in' });
@@ -230,7 +171,7 @@ const arrive = (from) => (row) => {
   $('.ring .o', row).animate([{ strokeDasharray: '0 82' }, { strokeDasharray: '82 82' }], { duration: 460, delay: 130, easing: out, fill: 'backwards' });
   for (const e of row.querySelectorAll('.qty, .tag')) e.animate([{ opacity: 0, transform: 'translateX(10px)' }, { opacity: 1, transform: 'none' }], { ...S.snappy, delay: 260, fill: 'backwards' });
   wash(row, 220);
-  setTimeout(() => { if (row.isConnected) sparks($('.ring', row), [getComputedStyle(row).getPropertyValue('--z'), ...STRIPES], 5, 11, 7); }, 380);
+  setTimeout(() => { if (row.isConnected) sparks($('.ring', row), tints(row), 5, 11, 7); }, 380);
 };
 // "It's right here": for something that was on the list already.
 const nudge = (row, d) => {
@@ -238,22 +179,13 @@ const nudge = (row, d) => {
   $('.face', row).animate([{ transform: 'none' }, { transform: 'translateX(7px)' }, { transform: 'translateX(-5px)' }, { transform: 'none' }], { duration: 340, easing: 'ease-out' });
   wash(row);
 };
-function celebrate() {
-  const card = $('[data-k=fin]');
-  if (!card) return;
-  sound.play('done');
-  scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
-  if (calm.matches) return;
-  card.querySelectorAll('.bars path').forEach((p, i) => p.animate([{ strokeDasharray: '0 24', opacity: 0 }, { strokeDasharray: '24 24', opacity: 1 }], { duration: 420, delay: 260 + i * 110, easing: out, fill: 'backwards' }));
-  setTimeout(() => { if (card.isConnected) sparks($('.bars', card), STRIPES, 24, 78, 13); }, 620);
-}
+/* ---------- adding: one button, always in reach ---------- */
 
-/* ---------- the empty line: tap it and type ---------- */
-
-let quick = null; // the open line: { slug, text, said }
+// It sits at the end of the list, and sticks to the bottom of the screen while that end is further down.
+let quick = null; // while it's open: { slug, text, said }
 
 function slotHtml(slug) {
-  if (quick?.slug !== slug) return `<li class="slot" data-k="slot-${slug}"><button type="button" class="new" data-act="slot" data-store="${slug}"><i>${icon('plus')}</i>Add an item</button></li>`;
+  if (quick?.slug !== slug) return `<li class="slot" data-k="slot-${slug}"><button type="button" class="new push" data-act="slot" data-store="${slug}">${icon('plus')}Add an item</button></li>`;
   return `<li class="slot open" data-k="slot-${slug}">${slotInner()}</li>`;
 }
 function slotInner() {
@@ -284,20 +216,26 @@ function openSlot(slug) {
   quick = { slug, text: '', said: '' };
   render();
   $('#qq').focus({ preventScroll: true }); // inside the tap, so the keyboard opens
-  const li = $('.slot.open');
-  const r = li.getBoundingClientRect();
-  if (r.top < 80 || r.bottom > innerHeight - 110) li.scrollIntoView({ block: 'center', behavior: calm.matches ? 'auto' : 'smooth' });
 }
 function closeSlot() { if (quick) { quick = null; render(); } }
-// The line moves down as the list grows. Keep it above the keyboard (or the tab bar).
+// Keep the field clear of the keyboard: measured once it's open, guessed at just before.
 function keepSlotInView() {
   const li = $('.slot.open');
   if (!li) return;
   const v = visualViewport;
-  const typing = v && innerHeight - v.height > 120;
-  const over = li.getBoundingClientRect().bottom - (typing ? v.offsetTop + v.height - 8 : innerHeight - 104);
-  if (over > 0) scrollBy(0, over);
+  const open = v && innerHeight - v.height > 120;
+  const limit = open ? v.offsetTop + v.height - 8 : matchMedia('(pointer: coarse)').matches ? innerHeight * 0.54 : innerHeight - 24;
+  const r = li.getBoundingClientRect();
+  if (r.bottom > limit) scrollBy(0, r.bottom - limit); else if (r.top < $('#top').getBoundingClientRect().bottom) scrollBy(0, r.top - $('#top').getBoundingClientRect().bottom - 10);
 }
+// Is the add button floating over the list right now?
+function stick() {
+  const li = $('.slot:not(.open)');
+  const over = !!li && $('.mark').offsetTop > li.offsetTop + li.offsetHeight + 2;
+  li?.classList.toggle('stuck', over);
+  document.body.classList.toggle('floating', over); // messages keep clear of it
+}
+addEventListener('scroll', stick, { passive: true });
 function quickAdd(entries) {
   const { slug } = quick;
   const from = $('#qq').getBoundingClientRect();
@@ -310,6 +248,10 @@ function quickAdd(entries) {
   drawSlot();
   $('#qq').focus({ preventScroll: true });
 }
+// An empty spot on the page works too.
+let wasTyping = false;
+addEventListener('pointerdown', () => { wasTyping = !!quick; }, true);
+document.addEventListener('click', (e) => { if (!wasTyping && !nav.length && listBy(ui.tab) && [main, document.body, document.documentElement].includes(e.target)) openSlot(ui.tab); });
 // Tapping a suggestion mustn't close the keyboard.
 main.addEventListener('pointerdown', (e) => { if (e.target.closest('.slot.open button')) e.preventDefault(); });
 main.addEventListener('focusout', (e) => {
@@ -424,42 +366,27 @@ const stepper = (name, v, label) => `<div class="step" role="group" aria-label="
 const inCatalog = () => ui.tab === 'items';
 const PAGES = {
   menu: () => `${head('Menu')}
-    <div class="group"><button class="cell" data-act="sync">${tile('cloud')}<span class="grow">Live sync<small>${esc(STATUS[status.state])}</small></span>${icon('chevron-right')}</button></div>
-    <div class="quad">
-      <button class="dark push" data-act="newlist">${tile('zap')}<span>New quick list</span></button>
-      <button class="push" data-act="paste">${tile('clipboard-list')}<span>Paste a list</span></button>
-      <button class="push" data-act="share">${tile('link')}<span>Share list link</span></button>
-      <button class="push" data-act="stores">${tile('store')}<span>Stores and zones</span></button></div>
-    <div class="group"><button class="cell" data-act="backup">${tile('archive')}<span class="grow">Backup and restore</span>${icon('chevron-right')}</button>
+    <div class="group"><button class="cell" data-act="items">${tile('layers')}<span class="grow">All items<small>Add, edit or move anything between stores</small></span>${icon('chevron-right')}</button>
+      <button class="cell" data-act="stores">${tile('store')}<span class="grow">Stores and walking order</span>${icon('chevron-right')}</button></div>
+    <div class="group"><button class="cell" data-act="sync">${tile('cloud')}<span class="grow">Live sync<small>${esc(STATUS[status.state])}</small></span>${icon('chevron-right')}</button>
+      <button class="cell" data-act="paste">${tile('clipboard-list')}<span class="grow">Paste a list</span>${icon('chevron-right')}</button>
+      <button class="cell" data-act="share">${tile('link')}<span class="grow">Share list link</span>${icon('chevron-right')}</button>
+      <button class="cell" data-act="backup">${tile('archive')}<span class="grow">Backup and restore</span>${icon('chevron-right')}</button></div>
+    <div class="group"><div class="cell">${tile('moon')}<span class="grow">Dark mode</span><div class="seg small" role="group" aria-label="Dark mode"><i class="thumb" data-keep></i>${[['', 'Auto'], ['dark', 'On'], ['light', 'Off']].map(([v, t]) => `<button type="button" data-act="theme" data-theme="${v}" aria-pressed="${(ui.theme || '') === v}">${t}</button>`).join('')}</div></div>
       <label class="cell">${tile('volume-2')}<span class="grow">Sounds</span><input class="sw" type="checkbox" data-on="sound" ${ui.sound ? 'checked' : ''}></label></div>
-    <p class="hint" id="version" style="text-align:center;padding-top:14px">Version ${esc(version.id.slice(0, 6))}, published ${new Date(version.published).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p>`,
+    <p class="hint" id="version">Version ${esc(version.id.slice(0, 6))}, published ${new Date(version.published).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p>`,
 
   // A list for one stop. It can take along whatever is still unchecked elsewhere.
   newlist({ from = [] }) {
     const open = allStores().map((s) => ({ s, left: core.items(db, s.slug).filter((i) => i.on && !i.done) })).filter((x) => x.left.length);
     const n = open.filter((x) => from.includes(x.s.slug)).reduce((k, x) => k + x.left.length, 0);
-    return `${head('')}${intro('zap', 'Quick list', 'For one stop, like the local store for what you missed. When you finish, it goes away and anything you didn’t get goes back where it came from.')}
+    return `${head('')}${intro('zap', 'New quick list', 'For one stop, like the local store for what you missed. When you finish it, it goes away and anything you didn’t get goes back.')}
       <form class="stack" id="newlist" autocomplete="off"><div class="field"><input type="text" name="name" maxlength="40" placeholder="Local store" aria-label="Name of the list" autocapitalize="words" enterkeyhint="done"></div>
       ${open.length ? `<h3 class="label">Take along what’s left?</h3><div class="group">${open.map(({ s, left }) => `<label class="cell">${tile(listIcon(s))}<span class="grow">${plural(left.length, 'item')} from ${esc(s.name)}<small>${esc(left.slice(0, 4).map((i) => i.name).join(', '))}${left.length > 4 ? '…' : ''}</small></span><input class="sw" type="checkbox" data-on="along" data-store="${s.slug}" ${from.includes(s.slug) ? 'checked' : ''}></label>`).join('')}</div>` : ''}
       <button class="btn main wide push">${n ? `Start with ${plural(n, 'item')}` : 'Start list'}</button></form>`;
   },
 
-  add({ slug = target(), q = '', added = [] }) {
-    const s = listBy(slug);
-    const last = core.parseQuick(q).at(-1);
-    const u = last && core.understand(db, slug, last);
-    const hits = last && !q.includes(',') ? core.suggest(db, slug, last.name) : [];
-    const us = s.tmp ? [] : core.usuals(db, slug);
-    const zs = core.zones(db, slug);
-    return `${head('', { middle: allLists().length > 1 ? seg(slug, 'pick', 'Add to', allLists()) : `<h2>Add to ${esc(s.name)}</h2>` })}
-      <form id="entry" class="entry" autocomplete="off">${tile(u?.zone ? lookOf(u.zone.name).icon : listIcon(s))}<input id="q" type="text" enterkeyhint="done" autocapitalize="sentences" autocorrect="on" maxlength="300" placeholder="Add to ${esc(s.name)}" aria-label="Add an item to ${esc(s.name)}"><button class="round tint" id="go" aria-label="Add" ${last ? '' : 'disabled'}>${icon('arrow-up')}</button></form>
-      <p class="say" style="padding:10px 14px 4px;min-height:40px" aria-live="polite">${u ? readBack(u, hits.length) : 'Add several at once with commas'}</p>
-      ${hits.length ? `<div class="group">${hits.map((it) => { const mine = core.items(db, slug).find((i) => i.name === it.name); const on = mine?.on && !mine.done; return `<button type="button" class="cell" data-act="hit" data-name="${esc(it.name)}">${tile(lookOf(zoneFor(zs, it)?.name).icon)}<span class="grow">${esc(it.name)}${it.note || on ? `<small>${on ? `On the list${mine.qty > 1 ? `, ×${mine.qty}` : ''}` : esc(it.note)}</small>` : ''}</span>${icon('plus')}</button>`; }).join('')}</div>` : ''}
-      ${added.length && !last ? `<h3 class="label">Just added</h3><div class="chips" id="added">${added.map((n) => `<span class="chip still">${icon('check')}<span>${esc(n)}</span></span>`).join('')}</div>` : ''}
-      ${!last && us.length ? `<h3 class="label">Usuals</h3><div class="chips">${us.map((it) => { const on = it.on && !it.done; return `<label class="chip push"><input class="sw0" type="checkbox" data-on="usual" data-id="${esc(it.id)}" ${on ? 'checked' : ''}>${icon(on ? 'check' : 'plus')}<span>${esc(it.name)}</span></label>`; }).join('')}</div>` : ''}`;
-  },
-
-  restock({ slug = storeBy(ui.tab)?.slug || storeBy(ui.target)?.slug || allStores()[0].slug }) {
+  restock({ slug = hereStore() }) {
     const zs = core.zones(db, slug);
     const us = core.usuals(db, slug);
     return `${head('Usuals', { middle: allStores().length > 1 ? seg(slug, 'pick') : '' })}
@@ -508,13 +435,13 @@ const PAGES = {
         <label class="cell">${tile('list-checks')}<span class="grow">Put it on the list now</span><input class="sw" type="checkbox" name="list" ${list ? 'checked' : ''}></label></div></form>`;
   },
 
-  stores({ slug = target() }) {
+  stores({ slug = hereStore() }) {
     const s = storeBy(slug) || allStores()[0];
     const many = allStores().length > 1;
     const add = '<h3 class="label">Add a store</h3><form class="field" id="addstore"><input type="text" name="name" maxlength="40" placeholder="Store name" aria-label="Store name"><button class="pill push">Add</button></form>';
-    if (!s) return `${head('Stores and zones')}${add}`;
+    if (!s) return `${head('Stores and walking order')}${add}`;
     const zs = core.zones(db, s.slug);
-    return `${head('Stores and zones', { middle: many ? seg(s.slug, 'pick') : '' })}
+    return `${head('Stores and walking order', { middle: many ? seg(s.slug, 'pick') : '' })}
       <div class="intro" style="padding-top:8px"><h3>Your walk through ${esc(s.name)}</h3><p>Drag zones into the order you reach them. Tap one to rename it.</p></div>
       <ul class="zones group" data-store="${s.slug}">${zs.map((z, i) => `<li data-k="${esc(z.id)}" data-id="${esc(z.id)}"><button class="go" data-act="zone" data-id="${esc(z.id)}">${tile(lookOf(z.name).icon)}<span>${esc(z.name)}</span></button><button class="mv" data-act="bump" data-id="${esc(z.id)}" data-by="-1" ${i ? '' : 'disabled'} aria-label="Move ${esc(z.name)} up">${icon('chevron-up')}</button><button class="mv" data-act="bump" data-id="${esc(z.id)}" data-by="1" ${i < zs.length - 1 ? '' : 'disabled'} aria-label="Move ${esc(z.name)} down">${icon('chevron-down')}</button><span class="grip" aria-hidden="true">${GRIP}</span></li>`).join('')}</ul>
       <form class="field" id="addzone" style="margin-top:12px"><input type="text" name="name" maxlength="60" placeholder="New zone" aria-label="New zone name"><button class="pill push">Add</button></form>
@@ -535,7 +462,7 @@ const PAGES = {
 
   paste({ text = '', all = false }) {
     const link = core.shareCodeIn(text);
-    const found = link ? [] : core.parseList(text, allStores(), target());
+    const found = link ? [] : core.parseList(text, allStores(), hereStore());
     const ticked = found.filter((e) => e.checked).length;
     const list = found.filter((e) => all || !e.checked);
     return `${head('')}${intro('clipboard-list', 'Paste a list', "From Notes, a text, or a list link. Put a store's name on its own line to switch lists.")}
@@ -578,7 +505,7 @@ const PAGES = {
     <div class="stack"><button class="btn main wide push" data-act="domerge">Merge with what's here</button><p class="hint">Keeps the newest version of everything.</p>
     <div class="group"><button class="cell bad plain" data-act="restore">Replace everything</button></div><p class="hint">Goes back to exactly what the backup had${room ? ', on both phones' : ''}.</p></div>`,
 };
-const TALL = new Set(['add', 'restock', 'stores']);
+const TALL = new Set(['restock', 'stores']);
 
 // Some pages save as you leave them, however you leave. Cancel is the one way out that doesn't.
 const SAVE = {
@@ -637,18 +564,8 @@ function show(name, args = {}, dir = 1) {
   if (!sheet.open) sheet.showModal();
   sheet.classList.add('up');
   settle();
-  const from = name === 'add' && $('#plus');
-  grown = !!from;
-  play(panel, from ? [fromPlus(30), fromPlus(1100)] : [{ transform: 'translateY(calc(100% + 40px))' }, { transform: 'none' }], S.smooth);
-  // The field must take focus inside the tap for the keyboard to appear.
-  if (name === 'add') $('#q').focus({ preventScroll: true });
-  else if (document.activeElement && sheet.contains(document.activeElement)) document.activeElement.blur();
-}
-let grown = false;
-function fromPlus(radius) {
-  const r = $('#plus').getBoundingClientRect();
-  const p = panel.getBoundingClientRect();
-  return { clipPath: `circle(${radius}px at ${r.left + r.width / 2 - p.left}px ${r.top + r.height / 2 - p.top}px)` };
+  play(panel, [{ transform: 'translateY(calc(100% + 40px))' }, { transform: 'none' }], S.smooth);
+  if (document.activeElement && sheet.contains(document.activeElement)) document.activeElement.blur();
 }
 const redraw = (args) => { Object.assign(page().args, args); refreshSheet(true); };
 function back(save = true) {
@@ -665,8 +582,7 @@ function shut(from = 0) {
   document.activeElement?.blur?.();
   if (toastEl.parentElement === sheet) { toastEl.hidden = true; document.body.append(toastEl); }
   sheet.classList.remove('up');
-  const into = grown && $('#plus') && !from && !calm.matches;
-  const a = play(panel, into ? [fromPlus(900), fromPlus(0)] : [{ transform: `translateY(${from}px)` }, { transform: 'translateY(calc(100% + 40px))' }], { duration: calm.matches ? 1 : into ? 260 : 300, easing: into ? 'cubic-bezier(.3,.6,.4,1)' : 'cubic-bezier(.32,.1,.6,1)', fill: 'forwards' });
+  const a = play(panel, [{ transform: `translateY(${from}px)` }, { transform: 'translateY(calc(100% + 40px))' }], { duration: calm.matches ? 1 : 280, easing: 'cubic-bezier(.32,.1,.6,1)', fill: 'forwards' });
   a.finished.catch(() => {}).then(() => {
     if (!closing) return;
     closing = false;
@@ -690,7 +606,7 @@ sheet.addEventListener('click', (e) => { if (e.target === sheet) close(); });
 let dragging = false;
 function refreshSheet(force) {
   if (!nav.length || dragging || closing || (!force && ['edit', 'zone', 'merge', 'imported'].includes(page().name))) return;
-  const live = '.entry .tile, #fresh .intro .tile';
+  const live = '#fresh .intro .tile';
   const face = () => $('use', $(live, panel) || document.createElement('i'))?.getAttribute('href');
   const was = face();
   morph(panel, drawPage());
@@ -730,62 +646,28 @@ panel.addEventListener('pointerdown', (e) => {
 
 /* ---------- taps ---------- */
 
-function leaveTrip(clear) {
-  const slug = ui.tab;
-  ui.shop = false;
-  saveUi();
-  keepAwake();
-  const r = clear ? core.clearChecked(db, slug) : { count: 0 };
-  if (r.count) undoable(r.undo, `${plural(r.count, 'item')} saved to your history`, { leave: 'sweep' }); else render();
-  scrollTo({ top: 0, behavior: 'smooth' });
-}
-
 const over = (id, slug) => (core.isQuick(db, slug) ? core.bring : core.moveItem)(db, id, slug);
 const ACT = {
   tab(d) {
-    if (d.tab === ui.tab) { scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    const order = ['home', ...allLists().map((s) => s.slug), 'items'];
-    const dir = Math.sign(order.indexOf(d.tab) - order.indexOf(ui.tab));
-    ui.tab = d.tab;
-    if (storeBy(ui.tab)) ui.target = ui.tab;
-    ui.shop = false;
+    if (d.store === ui.tab) { scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    const order = allLists().map((s) => s.slug);
+    const dir = Math.sign(order.indexOf(d.store) - order.indexOf(ui.tab));
+    ui.tab = d.store;
     quick = null;
     saveUi();
-    keepAwake();
     scrollTo(0, 0);
     render({ swap: dir });
   },
-  shop() {
-    ui.shop = true;
-    quick = null;
-    ui.tripAt = Date.now();
-    saveUi();
-    keepAwake(true);
-    render();
-    scrollTo({ top: 0, behavior: 'smooth' });
-  },
-  finish(d, el) {
-    const s = listBy(ui.tab);
-    const g = core.grouped(db, s.slug);
-    if (s.tmp) { ACT.endquick({ store: s.slug }, el); return; }
-    if (!g.checked) { leaveTrip(false); return; }
-    if (!g.left) { leaveTrip(true); return; }
-    popover(el, [
-      { icon: 'check', text: `Clear ${g.checked}, keep ${g.left} for next time`, do: () => leaveTrip(true) },
-      { icon: 'zap', text: `Get the ${g.left === 1 ? 'last one' : `other ${g.left}`} at another store`, do: () => { leaveTrip(true); show('newlist', { from: [s.slug] }); } },
-      { icon: 'list-checks', text: 'Leave everything as it is', do: () => leaveTrip(false) },
-    ]);
-  },
+  items() { close(false); find.slug = hereStore(); find.q = ''; ui.tab = 'items'; quick = null; scrollTo(0, 0); render({ swap: 1 }); },
+  leaveitems() { ui.tab = ui.last; saveUi(); scrollTo(0, 0); render({ swap: -1 }); },
   // Put a quick list away. Nothing unchecked is lost: it goes back to its own store.
   endquick(d, el) {
     const s = listBy(d.store);
     const left = core.grouped(db, s.slug).left;
     const end = () => {
       const r = core.endQuickList(db, s.slug);
-      ui.tab = 'home';
-      ui.shop = false;
+      ui.tab = r.to[0] || allStores()[0].slug;
       saveUi();
-      keepAwake();
       scrollTo(0, 0);
       persist();
       render({ swap: -1 });
@@ -795,24 +677,14 @@ const ACT = {
     if (!left) { end(); return; }
     popover(el, [
       { icon: 'flag', text: `Finish, and put ${left === 1 ? 'the last one' : `the other ${left}`} back`, do: end },
-      { icon: 'shopping-cart', text: 'Not done yet', do() {} },
+      { icon: 'list-checks', text: 'Not done yet', do() {} },
     ]);
   },
-  goto(d) {
-    const el = main.querySelector(`[data-z="${CSS.escape(d.zone)}"]:not(.off)`);
-    if (!el) return;
-    scrollTo({ top: el.getBoundingClientRect().top + scrollY - $('#top').offsetHeight - 14, behavior: calm.matches ? 'auto' : 'smooth' });
-    for (let e = el, i = 0; e?.dataset.z === d.zone; e = e.nextElementSibling, i++) if (e.matches('.row')) wash(e, 260 + i * 60);
-  },
-  theme(d, el) {
-    const r = el.getBoundingClientRect();
-    ui.theme = isDark() ? 'light' : 'dark';
+  theme(d) {
+    ui.theme = d.theme || null;
     saveUi();
-    const set = () => { document.documentElement.dataset.theme = ui.theme; render(); };
-    if (!document.startViewTransition || calm.matches) { set(); return; }
-    const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
-    const circle = (n) => `circle(${n}px at ${x}px ${y}px)`;
-    document.startViewTransition(set).ready.then(() => document.documentElement.animate({ clipPath: [circle(20), circle(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)))] }, { duration: 460, easing: 'cubic-bezier(.4,.1,.2,1)', pseudoElement: '::view-transition-new(root)' }), () => {});
+    if (ui.theme) document.documentElement.dataset.theme = ui.theme; else delete document.documentElement.dataset.theme;
+    refreshSheet(true);
   },
   slot: (d) => openSlot(d.store),
   take(d) { const e = core.parseQuick(quick.text).at(-1) || {}; quickAdd([{ name: d.name, qty: e.qty || null, note: e.note || null }]); },
@@ -826,7 +698,6 @@ const ACT = {
     sound.play('pop');
     $('#qq').focus({ preventScroll: true });
   },
-  wake() { ui.wake = !ui.wake; saveUi(); keepAwake(true); render(); toast(ui.wake ? 'Screen stays on while you shop' : 'Screen can sleep again'); },
   clear(d) {
     const { count, undo } = core.clearChecked(db, d.store || null);
     if (count) undoable(undo, `Cleared ${count} and saved the date`, { leave: 'sweep' });
@@ -835,17 +706,8 @@ const ACT = {
     const { name } = db.recs[d.id].f;
     undoable(core.clearChecked(db, core.storeOf(d.id), [d.id]).undo, `Cleared ${name}`, { leave: 'sweep' });
   },
-  hit(d) {
-    const e = core.parseEntry($('#q').value);
-    const typedQty = e.qty;
-    pushEntries([{ name: d.name, qty: typedQty, note: e.note }]);
-  },
   pick(d) {
     if (page().args.slug === d.store) return;
-    if (storeBy(d.store)) ui.target = d.store;
-    saveUi();
-    const { name } = page();
-    if (name === 'add') { redraw({ slug: d.store, added: [] }); return; }
     page().args.slug = d.store;
     delete page().args.zone; // zones belong to one store
     refreshSheet(true);
@@ -853,7 +715,7 @@ const ACT = {
   },
   edit: (d) => show('edit', { id: d.id }),
   zone: (d) => show('zone', { id: d.id }),
-  look(d) { find.slug = d.store; ui.target = d.store; saveUi(); render(); },
+  look(d) { find.slug = d.store; render(); },
   fresh() {
     const q = find.q.trim();
     show('fresh', { slug: findStore().slug, name: q && q[0].toUpperCase() + q.slice(1) });
@@ -914,9 +776,9 @@ const ACT = {
   delstore(d) { const { name } = storeBy(d.store); const undo = core.deleteRecord(db, `s:${d.store}`); page().args.slug = undefined; undoable(undo, `Deleted ${name} and its list`); panel.scrollTop = 0; },
   async share() {
     const url = `${location.origin}${location.pathname}#list=${await core.encodeShare(core.shareRecords(db))}`;
-    send({ title: 'Grocery list', url }, 'List link copied');
+    send({ title: 'The Bisschops List', url }, 'List link copied');
   },
-  invite: () => send({ title: 'Grocery list', text: `Join our grocery list. Household code: ${room.code}`, url: `${location.origin}${location.pathname}?room=${room.code}` }, 'Invite copied'),
+  invite: () => send({ title: 'The Bisschops List', text: `Join The Bisschops List. Household code: ${room.code}`, url: `${location.origin}${location.pathname}?room=${room.code}` }, 'Invite copied'),
   async copylink() { try { await navigator.clipboard.writeText(location.href); toast('Link copied'); } catch { toast('Copying is blocked. Copy the address from the address bar.'); } },
   domerge() { const ids = core.mergeInto(db, page().args.recs); close(false); changed(); toast(ids.length ? 'Merged' : 'Already up to date'); },
   restore() { const undo = core.restore(db, page().args.recs); close(false); undoable(undo, 'Backup restored'); },
@@ -932,7 +794,7 @@ const ACT = {
   },
   leave() { room = null; store(KEY.room, null); ui.skipRoom = new URLSearchParams(location.search).get('room'); saveUi(); restartSync(); refreshSheet(true); toast('This phone keeps its copy but no longer syncs'); },
 };
-for (const name of ['menu', 'add', 'restock', 'newlist', 'stores', 'paste', 'sync', 'backup']) ACT[name] = () => show(name, {});
+for (const name of ['menu', 'restock', 'newlist', 'stores', 'paste', 'sync', 'backup']) ACT[name] = () => show(name, {});
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -949,7 +811,9 @@ const ON = {
     if (!db.recs[id].f.done === !done) return;
     core.setDone(db, id, done);
     sound.play(done ? 'check' : 'uncheck');
-    changed({ hero: id, lead: travel(done), wait: done ? 130 : 40 });
+    if (done) stayAwake();
+    // The others stay put for a beat, and longer if you keep going, so a quick second tap can't land on the wrong thing.
+    changed({ hero: id, lead: travel(done), wait: done ? 500 : 40 });
   },
   usual({ id }, el) {
     if (!el.checked) { sound.play('uncheck'); undoable(core.removeFromList(db, [id])); } else addEntries(core.storeOf(id), [{ name: db.recs[id].f.name }], { quiet: true });
@@ -979,24 +843,12 @@ async function send(data, copied) {
   try { await navigator.clipboard.writeText([data.text, data.url].filter(Boolean).join('\n')); toast(copied); } catch { toast('Could not share from this browser'); }
 }
 
-function pushEntries(entries) {
-  const slug = page().args.slug || target();
-  const results = addEntries(slug, entries, { quiet: true });
-  const names = results.map((r) => r.name);
-  $('#q').value = '';
-  redraw({ slug, q: '', added: [...new Set([...names.reverse(), ...(page().args.added || [])])].slice(0, 14) });
-  const c = $('#added .chip', panel);
-  if (c) play(c, [{ transform: 'translateY(-26px) scale(.7)', opacity: 0 }, { transform: 'none', opacity: 1 }], S.bouncy);
-  $('#q').focus({ preventScroll: true });
-}
-
 const SUBMIT = {
   quick() { const entries = core.parseQuick($('#qq').value); if (entries.length) quickAdd(entries); else { $('#qq').blur(); closeSlot(); } },
   newlist(form) {
     const { from = [] } = page().args;
     const r = core.addQuickList(db, form.elements.name.value.trim() || 'Local store', from);
     ui.tab = r.slug;
-    ui.shop = false;
     saveUi();
     close(false);
     scrollTo(0, 0);
@@ -1006,7 +858,6 @@ const SUBMIT = {
     sound.play('pop');
     if (r.moved) toast(`${plural(r.moved, 'item')} came along`, 'Undo', () => { core.commit(db, r.undo); changed(); });
   },
-  entry() { const entries = core.parseQuick($('#q').value); if (entries.length) pushEntries(entries); },
   edit: () => document.activeElement.blur(),
   fresh: () => document.activeElement.blur(),
   zone: () => document.activeElement.blur(),
@@ -1026,7 +877,7 @@ const SUBMIT = {
     const { text = '', all } = page().args;
     const code = core.shareCodeIn(text);
     if (code) { openShared(code); return; }
-    const list = core.parseList(text, allStores(), target()).filter((e) => all || !e.checked);
+    const list = core.parseList(text, allStores(), hereStore()).filter((e) => all || !e.checked);
     const undo = [];
     for (const e of list) undo.unshift(...core.addItem(db, e.store, e).undo);
     close(false);
@@ -1052,8 +903,7 @@ const SUBMIT = {
 };
 document.addEventListener('submit', (e) => { e.preventDefault(); SUBMIT[e.target.id]?.(e.target); });
 panel.addEventListener('input', (e) => {
-  if (e.target.id === 'q') redraw({ q: e.target.value });
-  else if (e.target.form?.id === 'paste' && e.target.name === 'text') redraw({ text: e.target.value });
+  if (e.target.form?.id === 'paste' && e.target.name === 'text') redraw({ text: e.target.value });
   else if (e.target.form?.id === 'fresh' && e.target.type === 'text') redraw({ [e.target.name]: e.target.value });
 });
 
@@ -1089,7 +939,7 @@ function slide(row, from, to, s) {
 }
 main.addEventListener('pointerdown', (e) => {
   swallow = false;
-  if (ui.shop || e.button || e.target.closest('.acts, .slot')) return;
+  if (e.button || e.target.closest('.acts, .slot')) return;
   const row = e.target.closest('.row:not(.off)');
   if (swiped && swiped.row !== row) { closeSwipe(); swallow = true; return; }
   if (row) drag = { row, x0: e.clientX, y0: e.clientY, base: swiped ? -swiped.w : 0, id: e.pointerId, on: false, x: 0, w: 0 };
@@ -1198,19 +1048,21 @@ panel.addEventListener('pointerdown', (e) => {
 /* ---------- scrolling, keyboard ---------- */
 
 visualViewport?.addEventListener('resize', () => { document.documentElement.style.setProperty('--kb', `${Math.max(0, innerHeight - visualViewport.height)}px`); keepSlotInView(); });
-addEventListener('resize', () => placeThumbs(document));
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => render());
+addEventListener('resize', () => { placeThumbs(document); stick(); });
 
-/* ---------- keep the screen on while shopping ---------- */
+/* ---------- keep the screen on while you're checking things off ---------- */
 
 let lock = null;
-async function keepAwake(tell) {
-  const want = ui.shop && ui.wake && 'wakeLock' in navigator && document.visibilityState === 'visible';
-  if (!want) { lock?.release().catch(() => {}); lock = null; return; }
-  if (lock && !lock.released) return;
-  try { lock = await navigator.wakeLock.request('screen'); } catch { if (tell) toast("This phone won't let the app keep the screen on right now"); }
+let awakeUntil = 0;
+let awakeTimer;
+async function stayAwake() {
+  awakeUntil = Date.now() + 10 * 60000; // ten minutes from the latest one
+  clearTimeout(awakeTimer);
+  awakeTimer = setTimeout(() => { lock?.release().catch(() => {}); lock = null; }, 10 * 60000);
+  if (!('wakeLock' in navigator) || (lock && !lock.released)) return;
+  try { lock = await navigator.wakeLock.request('screen'); } catch { /* low battery, or not allowed */ }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() < awakeUntil) stayAwake(); });
 
 /* ---------- live sync ---------- */
 
@@ -1304,7 +1156,6 @@ addEventListener('storage', (e) => {
 for (const s of core.staleQuickLists(db)) core.endQuickList(db, s.slug); // put away what was forgotten
 render();
 persist();
-keepAwake();
 keepCurrent();
 if (lastVersion && lastVersion !== version.id) toast('Updated to the newest version');
 store(KEY.seen, version.id);

@@ -5,22 +5,37 @@ import { away, finish, listed, open, shut, step, watchdog } from './helpers.mjs'
 watchdog(55000);
 const { server, browser, page, errors, tab, add, toast, row, closed, texts, middle, swipe } = await open(5181);
 const save = async () => { await page.click('#panel [data-ok]'); await closed(); };
-const slot = () => page.locator('main .slot .new').first().click();
+const slot = () => page.click('.slot .new');
 const say = () => page.locator('.say').textContent();
 await page.evaluate(() => { window.buzzes = 0; navigator.vibrate = () => { window.buzzes++; return true; }; });
 
 await step('stores are separate and one tap apart, sorted the way you walk', async () => {
-  assert.deepEqual(await texts('#tabs button span'), ['Home', 'Wegmans', 'Costco', 'Items']);
-  await tab('Wegmans');
+  assert.equal(await page.title(), 'The Bisschops List 2.0');
+  assert.deepEqual(await texts('#tabs button'), ['Wegmans', 'Costco', 'List']);
+  assert.equal(await page.locator('#tabs [aria-current]').textContent(), 'Wegmans', 'opens on a list, not a menu');
   await add('toilet paper, milk, 2 avocados, bread, Frozen peas');
   assert.deepEqual(await listed(page), ['Bread', 'Avocados', 'Frozen peas', 'Milk', 'Toilet paper']);
   assert.deepEqual(await texts('.rows .zone'), ['Bakery & Breads', 'Produce', 'Frozen', 'Milk & Eggs', 'Paper Goods & Cleaning']);
   await tab('Costco');
   assert.deepEqual(await listed(page), []);
-  assert.deepEqual(await texts('#tabs button'), ['Home', '5Wegmans', 'Costco', 'Items']);
+  assert.deepEqual(await texts('#tabs button'), ['Wegmans5', 'Costco', 'List']);
+  await page.reload();
+  assert.equal(await page.locator('#tabs [aria-current]').textContent(), 'Costco', 'and on the one you left');
 });
-await step('the empty line: opens with the keyboard, stays open, and closes when you look away', async () => {
+await step('the add button is always in reach, however long the list', async () => {
   await tab('Wegmans');
+  await add('beef, hummus, taco shells, crackers, broth, pasta, chips, coffee, flour');
+  await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(700);
+  const inView = async () => { const b = await page.locator('.slot .new').boundingBox(); const h = page.viewportSize().height; return b.y > 0 && b.y + b.height <= h; };
+  assert.ok(await inView() && await page.locator('.slot.stuck').count());
+  await page.evaluate(() => scrollTo(0, 99999)); await page.waitForTimeout(100);
+  assert.ok(await inView() && !(await page.locator('.slot.stuck').count()), 'at the end it sits in its place');
+  for (const n of ['Beef', 'Hummus', 'Taco shells', 'Crackers', 'Broth', 'Pasta', 'Chips', 'Coffee', 'Flour']) await row(n).locator('.tick').click();
+  await page.click('.cap [data-act=clear]');
+  assert.deepEqual(await listed(page), ['Bread', 'Avocados', 'Frozen peas', 'Milk', 'Toilet paper']);
+});
+await step('adding: opens with the keyboard, stays open, and closes when you look away', async () => {
+  await page.evaluate(() => scrollTo(0, 0));
   await slot();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'qq');
   await page.keyboard.type('hummus'); await page.keyboard.press('Enter');
@@ -30,6 +45,14 @@ await step('the empty line: opens with the keyboard, stays open, and closes when
   assert.equal(await page.evaluate(() => document.activeElement.id), 'qq');
   await away(page);
   assert.deepEqual((await listed(page)).filter((n) => /Hummus|Salsa/.test(n)), ['Hummus', 'Salsa']);
+  await page.evaluate(() => scrollTo(0, 99999)); await page.waitForTimeout(150);
+  const end = await page.locator('main .card').boundingBox();
+  await tab('Costco'); await page.waitForTimeout(400);
+  await page.mouse.click(190, 560); // an empty spot below the list
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'qq');
+  await away(page);
+  await tab('Wegmans');
+  assert.ok(end);
 });
 await step('typos find what you already have, and "Keep mine" takes it back', async () => {
   await slot();
@@ -41,7 +64,7 @@ await step('typos find what you already have, and "Keep mine" takes it back', as
   await page.click('#toast button');
   assert.ok((await listed(page)).includes('Crem chese') && !(await listed(page)).includes('Cream cheese'));
   await away(page);
-  await row('Crem chese').locator('.body').click(); await page.click('#edit [data-act=del]'); await closed();
+  await row('Crem chese').locator('.end').click(); await page.click('#edit [data-act=del]'); await closed();
 });
 await step('new things are placed by what they are; a real mystery asks', async () => {
   await slot();
@@ -55,7 +78,7 @@ await step('new things are placed by what they are; a real mystery asks', async 
   assert.equal(l[0], 'Zorbnax');
   assert.ok(l.indexOf('Broccoli') < l.indexOf('Hummus') && l.indexOf('Charmin') > l.indexOf('Milk'));
   assert.equal((await texts('.rows .zone'))[0], 'Where do these go?');
-  await row('Zorbnax').locator('.body').click();
+  await row('Zorbnax').locator('.end').click();
   await page.selectOption('#edit [name=zone]', { label: '2. Deli' });
   assert.equal(await page.locator('#edit .val').textContent(), 'Deli');
   await save();
@@ -76,40 +99,31 @@ await step('suggestions: tap one and keep going; the same thing twice raises the
   assert.equal(await row('Milk').locator('.qty').count(), 0);
   assert.ok((await listed(page)).includes('Peanut butter'));
 });
-await step('Add item on Home: any list, focused at once, warns about the other store', async () => {
-  await tab('Home');
-  await page.click('#plus');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'q');
-  await page.keyboard.type('salmon');
-  assert.match(await page.locator('#panel .say').textContent(), /Belongs in Meat/);
-  await page.fill('#q', 'pea');
-  await page.locator('#panel [data-act=hit]', { hasText: 'Peanut butter' }).waitFor();
-  await page.locator('#panel .seg button', { hasText: 'Costco' }).click();
-  await page.fill('#q', 'milk'); await page.press('#q', 'Enter');
-  assert.match(await toast(), /Also on your Wegmans list/);
-  await page.fill('#q', 'Kayak'); await page.click('#go');
-  assert.deepEqual(await texts('#added .chip'), ['Kayak', 'Milk']);
-  await shut(page);
+await step('says so when it is on the other list too', async () => {
   await tab('Costco');
+  await slot(); await page.keyboard.type('milk'); await page.keyboard.press('Enter');
+  assert.match(await toast(), /Added Milk. Also on your Wegmans list/);
+  await page.keyboard.type('Kayak'); await page.keyboard.press('Enter');
+  await away(page);
   assert.deepEqual(await listed(page), ['Kayak', 'Milk']);
 });
 await step('edit: note, amount, move; Cancel drops changes, tapping outside keeps them', async () => {
   await tab('Wegmans');
-  await row('Avocados').locator('.body').click();
+  await row('Avocados').locator('.end').click();
   await page.fill('#edit [name=note]', 'Bag of 6 <b>');
   await page.locator('#edit [data-act=step][data-by="1"]').first().click();
   await save();
   assert.equal(await row('Avocados').locator('small').textContent(), 'Bag of 6 <b>');
   assert.equal(await row('Avocados').locator('.qty').textContent(), '×3');
-  await row('Avocados').locator('.body').click();
+  await row('Avocados').locator('.end').click();
   await page.locator('#edit [data-act=move]', { hasText: 'Costco' }).click();
   await tab('Costco');
   assert.ok((await listed(page)).includes('Avocados'));
   await tab('Wegmans');
-  await row('Milk').locator('.body').click();
+  await row('Milk').locator('.end').click();
   await page.fill('#edit [name=trip]', 'nope'); await page.click('#panel [data-act=cancel]'); await closed();
   assert.equal(await row('Milk').locator('small').count(), 0);
-  await row('Milk').locator('.body').click();
+  await row('Milk').locator('.end').click();
   await page.fill('#edit [name=trip]', 'the big one'); await page.waitForTimeout(450);
   await page.mouse.click(195, 6); await closed();
   assert.equal(await row('Milk').locator('small').textContent(), 'the big one');
@@ -128,7 +142,7 @@ await step('swipe a row: actions show, a tap elsewhere only closes it, scrolling
   assert.ok(!(await listed(page)).includes('Zorbnax'));
   await page.click('#toast button');
   assert.ok((await listed(page)).includes('Zorbnax'));
-  await swipe({ x: 200, y: 560 }, { x: 204, y: 320 }); await page.waitForTimeout(300);
+  await swipe({ x: 200, y: 500 }, { x: 204, y: 300 }); await page.waitForTimeout(300);
   assert.ok(await page.evaluate(() => scrollY) > 60, 'vertical drag scrolls');
   await page.evaluate(() => scrollTo(0, 0));
 });

@@ -139,17 +139,15 @@ export function placeThumbs(root) {
     thumb.style.opacity = on ? 1 : 0;
     if (!on) continue;
     if (!thumb.style.transform) { thumb.style.transition = 'none'; requestAnimationFrame(() => { thumb.style.transition = ''; }); }
-    const wide = box.matches('.tabs') ? thumb.offsetWidth : on.offsetWidth;
-    if (!box.matches('.tabs')) thumb.style.width = `${wide}px`;
-    thumb.style.transform = `translateX(${on.offsetLeft + (on.offsetWidth - wide) / 2}px)`;
+    thumb.style.width = `${on.offsetWidth}px`;
+    thumb.style.transform = `translateX(${on.offsetLeft}px)`;
   }
 }
 
 /* ---------- rewards ---------- */
 
-export const STRIPES = ['#2070d8', '#dd5b1f', '#12923a'];
-// A few slanted strokes, like the ones in the logo, flick out from a point.
-export function sparks(el, colors = STRIPES, n = 7, reach = 20, size = 9) {
+// A few small strokes flick out from a point.
+export function sparks(el, colors, n = 7, reach = 20, size = 9) {
   if (calm.matches) return;
   const r = el.getBoundingClientRect();
   const box = document.createElement('div');
@@ -164,7 +162,7 @@ export function sparks(el, colors = STRIPES, n = 7, reach = 20, size = 9) {
     const far = r.width / 2 + reach * (0.6 + Math.random() * 0.7);
     d.style.cssText = `background:${colors[i % colors.length]};height:${size}px;width:${Math.max(2.4, size / 3.4)}px`;
     box.append(d);
-    const p = (k, s) => `translate(${Math.cos(a) * far * k}px, ${Math.sin(a) * far * k}px) rotate(28deg) scale(${s})`;
+    const p = (k, s) => `translate(${Math.cos(a) * far * k}px, ${Math.sin(a) * far * k}px) rotate(${((a * 180) / Math.PI + 90).toFixed()}deg) scale(${s})`;
     return d.animate([{ transform: p(0.45, 0.2), opacity: 1, easing: 'cubic-bezier(.1,.7,.3,1)' }, { transform: p(0.95, 1), opacity: 1, offset: 0.5, easing: 'ease-in' }, { transform: p(1.15, 0.1), opacity: 0 }], { duration: 480 + reach * 5 }).finished;
   });
   Promise.allSettled(runs).then(() => box.remove());

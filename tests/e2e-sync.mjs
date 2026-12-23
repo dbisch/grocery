@@ -62,7 +62,7 @@ await step('dead zone: check-offs and a home edit to the same item both survive'
   await a.page.locator('main .row .tick').first().click(); // Bread
   await a.page.locator('.row', { hasText: 'Milk' }).locator('.tick').click();
   await until(() => a.page.isVisible('#note'), 'offline note');
-  await b.page.locator('.row .body', { hasText: 'Milk' }).click();
+  await b.page.locator('.row', { hasText: 'Milk' }).locator('.end').click();
   await b.page.locator('#edit [data-act=step][data-by="1"]').first().click();
   await b.page.click('#panel [data-ok]'); await b.page.waitForFunction(() => !document.querySelector('dialog').open);
   await b.add('salsa');
@@ -88,12 +88,12 @@ await step('both clear the same trip: it counts as one purchase', async () => {
   for (const p of [a, b]) await p.page.evaluate(() => document.querySelector('[data-act=clear]').click());
   for (const p of [a, b]) await p.ctx.setOffline(false);
   await live(a); await live(b);
-  await a.page.click('.tiles [data-act=restock]');
+  await a.page.click('.under [data-act=restock]');
   assert.match(await brick(a.page, 'Bread').textContent(), /Bought today, 1×/);
   await shut(a.page);
 });
 await step('a quick list is shared too, and goes away on both phones', async () => {
-  await a.page.click('#more'); await a.page.click('#panel [data-act=newlist]');
+  await a.page.click('#tabs .plus');
   await a.page.fill('#newlist [name=name]', 'Corner shop');
   await a.page.locator('#newlist .cell').first().click();
   await a.page.click('#newlist .btn'); await a.page.waitForFunction(() => !document.querySelector('dialog').open);
@@ -102,7 +102,7 @@ await step('a quick list is shared too, and goes away on both phones', async () 
   await b.tab('Corner shop'); await has(b, 'Salsa', 'Kiwi');
   await b.page.locator('.row', { hasText: 'Kiwi' }).locator('.tick').click();
   await until(() => a.page.evaluate(() => /Kiwi/.test(document.querySelector('.row.off')?.textContent)), 'check-off seen by the first phone');
-  await a.page.click('.tiles [data-act=endquick]'); await a.page.locator('#pop button').first().click();
+  await a.page.click('.under [data-act=endquick]'); await a.page.locator('#pop button').first().click();
   await until(async () => !(await b.page.locator('#tabs button', { hasText: 'Corner shop' }).count()), 'gone from the other phone');
   await b.tab('Wegmans'); await has(b, 'Salsa'); await lacks(b, 'Kiwi');
   await live(a); await live(b);

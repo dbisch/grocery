@@ -1,4 +1,4 @@
-# Groceries
+# The Bisschops List 2.0
 
 A shared grocery list for two phones. Each store has its own list, sorted in the order you walk it. It opens and works with no signal, and catches up when signal returns.
 
@@ -62,17 +62,17 @@ After that it starts by itself with Windows. You can delete the folder you downl
 
 ## Good to know
 
-- **Tap the empty line at the end of a list** and type. It finds what you already have, fixes typos, and works out where new things belong. Type several at once: `milk x2, 5 lb potatoes, taco shells (hard)`.
-- **Checked items stay**, crossed out at the bottom, until you tap **×** or **Clear**. Anything unchecked stays put.
-- **New quick list** (on Home) is for one stop, like the local store for what you missed. It can take along what's left on another list. When you finish it, it goes away and anything you didn't get goes back.
-- **Swipe a row left** to move it to the other store or take it off. Tap its name to edit it.
-- **Shop** makes the rows bigger, keeps the screen on and shows your route along the top. Tap a zone to jump to it.
+- **It opens on your list.** Switch stores at the top. The colour tells you which one you're on.
+- **Tap a row to check it off.** It's crossed out and moves to the bottom, where it stays until you tap **×** or **Clear**. Anything unchecked stays put. The screen stays on while you're checking things off.
+- **Add an item** is always at the bottom of the screen. It finds what you already have, fixes typos and works out where new things belong. Type several at once: `milk x2, 5 lb potatoes, taco shells (hard)`.
+- **•••** on a row changes its amount, note, zone or store. Swiping the row left also moves it or takes it off.
+- **+ List** makes a quick list for one stop, like the local store for what you missed. It can take along what's left on another list. **Finish list** puts it away, and anything you didn't get goes back.
 - **Menu → Sounds** adds a soft tick when you check something off. It's off to start with.
 - **Menu → Paste a list** takes a list straight from Notes. A store name on its own line switches lists.
-- **Items** is everything the app knows. Add something new there without putting it on the list, or open an item and move it to another store for good.
-- Items find their zone by keyword. Correct one once and it's remembered. To teach a whole zone, use **Menu → Stores and zones** and tap it.
+- **Menu → All items** is everything the app knows. Add something new there without putting it on the list, or open an item and move it to another store for good.
+- Items find their zone by keyword. Correct one once and it's remembered. To teach a whole zone, use **Menu → Stores and walking order** and tap it.
 - Anything bought three times joins the usuals by itself. Turn that off per item with **One of our usuals**.
-- **Finish trip** (or **Clear**) is what records a purchase date, so tap it at the end of a trip.
+- **Clear** is what records a purchase date, so tap it at the end of a trip.
 
 ## For developers
 

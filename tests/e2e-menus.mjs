@@ -34,7 +34,7 @@ await step('stores: add, colour, and delete with undo', async () => {
   await page.click('.swatches [data-color=purple]');
   await shut(page);
   await tab('Aldi');
-  assert.equal(await page.locator('main .card').getAttribute('data-c'), 'purple');
+  assert.equal(await page.evaluate(() => document.body.dataset.c), 'purple');
   await menu('stores');
   await page.click('[data-act=delstore]');
   assert.ok(!(await texts('#tabs button')).join().includes('Aldi'));
@@ -46,19 +46,20 @@ await step('stores: add, colour, and delete with undo', async () => {
 });
 const cell = (n) => page.locator('main [data-act=edit]', { hasText: n });
 await step('all items: search, and edit from there', async () => {
-  await tab('Items');
+  await menu('items'); await closed();
   await page.fill('#catq', 'zorb');
   await cell('Zorbnax').click();
   await page.fill('#edit [name=note]', 'aisle 9');
   await page.click('#panel [data-ok]'); await closed();
   assert.match(await cell('Zorbnax').textContent(), /aisle 9/);
   assert.equal(await page.inputValue('#catq'), 'zorb');
-  await page.fill('#catq', '');
+  await page.click('[data-act=leaveitems]');
+  assert.equal(await page.locator('#tabs [aria-current]').textContent(), 'Wegmans3');
 });
 await step('all items: add something new without putting it on the list', async () => {
   await tab('Wegmans');
   const before = await listed(page);
-  await tab('Items');
+  await menu('items'); await closed();
   await page.click('main [data-act=fresh]');
   assert.equal(await page.evaluate(() => document.activeElement.name), 'name');
   await page.click('#panel [data-act=savefresh]'); // nothing typed: stays put
@@ -73,11 +74,11 @@ await step('all items: add something new without putting it on the list', async 
   assert.match(await cell('Coconut yogurt').textContent(), /usual · plain/);
   await page.fill('#catq', 'coconut yogurt');
   assert.equal(await page.locator('main [data-act=fresh]').count(), 0, 'no offer to add what is there');
-  await tab('Wegmans');
+  await page.click('[data-act=leaveitems]');
   assert.deepEqual(await listed(page), before);
 });
 await step('all items: add from the search box, for the other store, straight onto its list', async () => {
-  await tab('Items');
+  await menu('items'); await closed();
   await page.fill('#catq', 'pool noodles');
   await page.locator('main [data-act=fresh]', { hasText: 'Add “pool noodles”' }).click();
   await page.locator('#panel .seg button', { hasText: 'Costco' }).click();
@@ -86,13 +87,14 @@ await step('all items: add from the search box, for the other store, straight on
   await page.click('#panel [data-act=savefresh]'); await closed();
   assert.equal(await cell('Pool noodles').count(), 1);
   assert.equal(await page.inputValue('#catq'), '');
+  await page.click('[data-act=leaveitems]');
   await tab('Costco');
   assert.ok((await listed(page)).includes('Pool noodles'));
 });
 await step('all items: move something to the other store for good, either way, and undo', async () => {
-  await tab('Items');
+  await menu('items'); await closed();
   for (const [from, to] of [['Costco', 'Wegmans'], ['Wegmans', 'Costco']]) { // on the list or not
-    await page.locator('main .seg button', { hasText: from }).click();
+    await page.locator('#tabs button', { hasText: from }).click();
     await page.locator('main [data-act=edit]').first().click();
     await page.locator('#edit [data-act=move]', { hasText: `Move to ${to}` }).waitFor();
     await page.click('#panel [data-act=cancel]'); await closed();
@@ -100,12 +102,13 @@ await step('all items: move something to the other store for good, either way, a
   await cell('Coconut yogurt').click();
   await page.locator('#edit [data-act=move]', { hasText: 'Move to Costco' }).click(); await closed();
   assert.equal(await cell('Coconut yogurt').count(), 0);
-  await page.locator('main .seg button', { hasText: 'Costco' }).click();
+  await page.locator('#tabs button', { hasText: 'Costco' }).click();
   assert.match(await cell('Coconut yogurt').textContent(), /usual · plain/);
   await page.click('#toast button');
   assert.equal(await cell('Coconut yogurt').count(), 0);
-  await page.locator('main .seg button', { hasText: 'Wegmans' }).click();
+  await page.locator('#tabs button', { hasText: 'Wegmans' }).click();
   assert.equal(await cell('Coconut yogurt').count(), 1);
+  await page.click('[data-act=leaveitems]');
 });
 await step('pasting a Notes list fills both stores', async () => {
   await menu('paste');
@@ -133,8 +136,11 @@ await step('list link merges into a second phone', async () => {
   await p2.goto(link);
   await p2.click('[data-act=domerge]');
   await p2.waitForFunction(() => !document.querySelector('dialog').open);
-  await tab('Home');
-  assert.deepEqual(await listed(p2), await listed(page));
+  for (const n of ['Wegmans', 'Costco']) {
+    await tab(n); await p2.locator('#tabs button', { hasText: n }).click(); await p2.waitForTimeout(100);
+    assert.deepEqual(await listed(p2), await listed(page));
+    assert.ok((await listed(p2)).length);
+  }
   assert.ok(!p2.url().includes('#list'));
   await c2.close();
 });

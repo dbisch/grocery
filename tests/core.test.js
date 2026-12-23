@@ -254,6 +254,9 @@ test('text is readable on every surface, light and dark', async () => {
     const r = ratio(hex(text, dark), hex(on, dark));
     assert.ok(r >= need, `${text} on ${on}, ${dark ? 'dark' : 'light'}: ${r.toFixed(2)}`);
   }
+  for (const m of css.matchAll(/\[data-c=(\w+)\] \{ --a: light-dark\((#\w+), (#\w+)\)/g)) {
+    for (const [dark, accent] of [[false, m[2]], [true, m[3]]]) for (const on of [hex('over', dark), hex('card', dark)]) assert.ok(ratio(accent, on) >= 4.5, `${m[1]}, ${dark ? 'dark' : 'light'}: ${ratio(accent, on).toFixed(2)}`);
+  }
 });
 test('a new catalog entry stays off the list, finds its zone, and never overwrites one you have', () => {
   const db = c.newDb();

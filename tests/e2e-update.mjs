@@ -13,7 +13,7 @@ const dir = await mkdtemp(join(tmpdir(), 'grocery-'));
 for (const d of ['public', 'scripts', 'package.json']) await cp(fileURLToPath(new URL(`../${d}`, import.meta.url)), join(dir, d), { recursive: true });
 async function publish(title) {
   const f = join(dir, 'public/app.js');
-  await writeFile(f, (await readFile(f, 'utf8')).replace(/<h1>\w+ \$\{hour/, `<h1>${title} \${hour`));
+  await writeFile(f, (await readFile(f, 'utf8')).replace(/<h1>[\w ]+ <small>/, `<h1>${title} <small>`));
   return execFileSync(process.execPath, [join(dir, 'scripts/stamp.js')], { encoding: 'utf8' }).trim().split(' ').at(-1);
 }
 const site = spawn(process.execPath, [join(dir, 'scripts/serve.js')], { env: { ...process.env, PORT: 5187 }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -25,7 +25,7 @@ ctx.setDefaultTimeout(9000);
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
-const title = (t) => page.locator('.hero h1', { hasText: t }).waitFor();
+const title = (t) => page.locator('#top h1', { hasText: t }).waitFor();
 const updated = page.locator('#toast', { hasText: 'Updated to the newest version' });
 const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
@@ -52,7 +52,7 @@ await step('left open in the background, it updates on return, but never under a
   await comeBack();
   await page.waitForTimeout(4500);
   assert.equal(await page.locator('dialog').getAttribute('open'), '', 'the menu was not pulled away');
-  assert.match(await page.locator('.hero h1').textContent(), /^Two/);
+  assert.match(await page.locator('#top h1').textContent(), /^Two/);
   await page.click('#panel [data-act=close]');
   await title('Three');
   await updated.waitFor();
